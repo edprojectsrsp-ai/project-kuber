@@ -4,6 +4,7 @@ import { openDatabase } from './database.mjs';
 import { randomBytes, scryptSync, createHash } from 'node:crypto';
 import { noteAttempt, passwordMatches, readSessionToken } from './security.mjs';
 import { mkdirSync, existsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sampleRegister } from '../src/lib/store/seed.ts';
@@ -233,7 +234,9 @@ app.get('/api/backup', (req, res) => {
         return res.status(403).json({ error: 'Only the storekeeper can back up the database.' });
     const destination = path.join(path.dirname(dbPath), 'backups', `kuber-${Date.now()}-${randomBytes(4).toString('hex')}.db`);
     mkdirSync(path.dirname(destination), { recursive: true });
-    db.backup(destination).then(() => res.download(destination, 'kuber-backup.db')).catch(e => { console.error(e); res.status(500).json({ error: 'Backup failed.' }); });
+    // The download is the backup; the server copy only stages it and holds password hashes, so remove it afterwards.
+    const discard = () => rm(destination, { force: true }).catch(e => console.error('Could not remove staged backup:', e.message));
+    db.backup(destination).then(() => res.download(destination, 'kuber-backup.db', e => { if (e) console.error('Backup download interrupted:', e.message); discard(); })).catch(e => { console.error(e); discard(); if (!res.headersSent) res.status(500).json({ error: 'Backup failed.' }); });
 });
 app.get('/api/activity', wrap(async (req, res) => { if (!['store', 'admin'].includes(req.user.role))
     fail('Storekeeper access required.', 403); res.json((await db.prepare('SELECT * FROM activity ORDER BY id DESC LIMIT 200').all())); }));
