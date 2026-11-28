@@ -4,9 +4,11 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   Archive,
   ClipboardList,
+  Package,
   PackageCheck,
   MonitorSmartphone,
   ArrowUpRight,
+  Plus,
 } from "lucide-react";
 import { useSession } from "@/lib/session";
 import { useRegister, personLabel } from "@/lib/store/use-register";
@@ -16,6 +18,7 @@ import { SlipStatusBadge } from "@/components/status-badge";
 import { StockNotifications } from "@/components/stock-notifications";
 import { MyAssets } from "@/components/employee-home";
 import { ItemIcon } from "@/components/catalog-controls";
+import { CountUp, RequestPipeline, StockHealth } from "@/components/dashboard-widgets";
 import { formatDate } from "@/lib/format";
 export const Route = createFileRoute("/")({ component: Dashboard });
 function Dashboard() {
@@ -40,6 +43,7 @@ function Dashboard() {
       value: open,
       hint: "Waiting for issue",
       icon: ClipboardList,
+      well: "bg-accent text-accent-foreground",
       to: "/slips",
       search: { tab: "open" },
     },
@@ -48,6 +52,7 @@ function Dashboard() {
       value: awaiting,
       hint: staff ? "Issued · user to confirm" : "Please confirm your material",
       icon: PackageCheck,
+      well: "bg-warn-soft text-warn",
       to: "/slips",
       search: { tab: "issued" },
     },
@@ -58,6 +63,7 @@ function Dashboard() {
             value: low.length,
             hint: "Below 10 available",
             icon: Archive,
+            well: "bg-danger-soft text-danger",
             to: "/stock",
             search: { filter: "low" },
           },
@@ -66,6 +72,7 @@ function Dashboard() {
             value: unallocated,
             hint: "Unallocated assets",
             icon: MonitorSmartphone,
+            well: "bg-ok-soft text-ok",
             to: "/assets",
             search: { view: "store" },
           },
@@ -76,14 +83,16 @@ function Dashboard() {
             value: slips.filter((s) => s.status === "closed").length,
             hint: "Completed requests",
             icon: Archive,
+            well: "bg-ok-soft text-ok",
             to: "/slips",
             search: { tab: "closed" },
           },
           {
             label: "My assets",
-            value: assets.length,
+            value: assets.filter((asset) => asset.holderId === user.personId).length,
             hint: "Allocated to you",
             icon: MonitorSmartphone,
+            well: "bg-accent text-accent-foreground",
             to: "/assets",
             search: {},
           },
@@ -106,6 +115,7 @@ function Dashboard() {
         actions={
           <Button asChild>
             <Link to={staff ? "/stock" : "/slips"}>
+              {staff ? <Package /> : <Plus />}
               {staff ? "Open inventory" : "Request material"}
             </Link>
           </Button>
@@ -113,20 +123,23 @@ function Dashboard() {
       />
       {staff && <StockNotifications banner />}
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {cards.map((c) => (
+        {cards.map((c, index) => (
           <Link
             key={c.label}
             to={c.to}
             search={c.search}
-            className="group rounded-2xl border bg-card p-5 shadow-sm transition hover:-translate-y-1 hover:border-primary/30 hover:shadow-md"
+            className="dash-stat group rounded-2xl border bg-card p-5 shadow-sm transition hover:-translate-y-1 hover:border-primary/30 hover:shadow-md"
+            style={{ animationDelay: `${index * 70}ms` }}
           >
-            <div className="flex justify-between text-primary">
-              <c.icon className="size-5" />
-              <ArrowUpRight className="size-4 opacity-30 transition group-hover:opacity-100" />
+            <div className="flex items-start justify-between">
+              <span className={`grid size-10 place-items-center rounded-xl ${c.well}`}>
+                <c.icon className="size-5" />
+              </span>
+              <ArrowUpRight className="size-4 text-muted-foreground opacity-40 transition group-hover:opacity-100" />
             </div>
             <p className="mt-5 text-sm text-muted-foreground">{c.label}</p>
             <p className="mt-1 text-3xl font-semibold tabular-nums">
-              {c.value}
+              <CountUp value={c.value} />
             </p>
             <p className="mt-2 text-xs text-muted-foreground">{c.hint}</p>
           </Link>
@@ -142,6 +155,10 @@ function Dashboard() {
           your receipt confirmation. Tap to review.
         </Link>
       )}
+      <div className={staff ? "grid gap-3 lg:grid-cols-2" : ""}>
+        <RequestPipeline slips={slips} />
+        {staff ? <StockHealth items={items} /> : null}
+      </div>
       <section className="rounded-2xl border bg-card p-5 sm:p-6">
         <div className="mb-5 flex justify-between gap-3">
           <h2 className="text-lg font-semibold">Recent requests</h2>
@@ -168,12 +185,21 @@ function Dashboard() {
                     · {personLabel(people, s.personId)}
                   </span>
                 </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {formatDate(s.createdAt)} ·{" "}
-                  {s.lines
-                    .map((l) => historyItems.find((i) => i.id === l.itemId)?.name)
-                    .join(", ")}
-                </p>
+                <p className="mt-1 text-xs text-muted-foreground">{formatDate(s.createdAt)}</p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {s.lines.slice(0, 3).map((line) => {
+                    const item = historyItems.find((entry) => entry.id === line.itemId);
+                    return (
+                      <span key={line.itemId} className="inline-flex items-center gap-1.5 rounded-full bg-muted py-1 pr-2 pl-1 text-xs">
+                        <ItemIcon name={item?.name} icon={item?.icon} badge className="size-6" />
+                        {item?.name || "Item"}
+                      </span>
+                    );
+                  })}
+                  {s.lines.length > 3 ? (
+                    <span className="self-center text-xs text-muted-foreground">+{s.lines.length - 3}</span>
+                  ) : null}
+                </div>
               </div>
               <SlipStatusBadge status={s.status} />
             </Link>
@@ -214,9 +240,8 @@ function Dashboard() {
                 </div>
                 <span
                   className={
-                    (i.availableQty ?? i.qty) < 5
-                      ? "text-red-600"
-                      : "text-orange-600"
+                    "rounded-full px-2.5 py-1 text-xs font-semibold " +
+                    ((i.availableQty ?? i.qty) < 5 ? "bg-danger-soft text-danger" : "bg-warn-soft text-warn")
                   }
                 >
                   {i.availableQty ?? i.qty} {i.unit}

@@ -38,6 +38,8 @@ export interface Asset {
   model: string;
   serialNo: string;
   asr?: string;
+  installedOn?: string;
+  sourceReference?: string;
   acType?: string;
   capacity?: string;
   material?: string;

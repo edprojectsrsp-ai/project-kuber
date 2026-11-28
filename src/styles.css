@@ -114,6 +114,10 @@
     animation: page-rise 420ms var(--ease-smooth-out) both;
   }
 
+  .dash-stat {
+    animation: page-rise 520ms var(--ease-smooth-out) both;
+  }
+
   .apple-shine {
     position: relative;
     overflow: hidden;

@@ -47,7 +47,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="flex items-center gap-3 px-4 pt-5 pb-4">
             <LedgerMark className="size-9 shrink-0" />
             <div className="min-w-0">
-              <p className="text-base leading-tight font-semibold tracking-tight">Store Ledger</p>
+              <p className="text-base leading-tight font-semibold tracking-tight">Kuber</p>
               <p className="truncate text-xs text-muted-foreground">{office}</p>
             </div>
           </div>
@@ -92,7 +92,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-border/70 bg-background/70 px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-xl lg:hidden">
         <LedgerMark className="size-8 shrink-0" />
         <div className="min-w-0 flex-1">
-          <p className="text-base leading-tight font-semibold tracking-tight">Store Ledger</p>
+          <p className="text-base leading-tight font-semibold tracking-tight">Kuber</p>
           <p className="truncate text-xs text-muted-foreground">{office}</p>
         </div>
         <Link

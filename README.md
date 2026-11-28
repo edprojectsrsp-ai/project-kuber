@@ -1,6 +1,6 @@
-# Project Kuber · Store Ledger
+# Kuber · Store & Asset Management
 
-Departmental consumables, asset records and approval workflows with an authenticated server. SQLite supports local use, and MySQL supports the deployed shared register.
+Departmental consumables, asset records and approval workflows with an authenticated server. SQLite supports local use, and MySQL supports the shared deployed database.
 
 ## Run on Windows
 
@@ -15,7 +15,7 @@ Initial demonstration accounts:
 - Administrator: username **admin**, through the separate Administrator sign-in link.
 - Initial password: **Kuber@2026**. Password changes are optional under Profile & settings.
 
-The welcome screen offers avatar cards for Storekeeper and User, followed by the selected account's username/password form. Administrator sign-in is a smaller separate link. Existing employee and storekeeper passwords are unchanged. The selected portal is validated against the account role on the server. On a clean register where the storekeeper already uses username `admin`, the separate administrator defaults to `administrator`; `KUBER_ADMIN_LOGIN` can specify its username.
+The sign-in screen is a single form over an animated dusk skyline of the Rourkela Steel Plant (`src/components/plant-gate`). Everyone signs in with their personnel number; the server routes the session by account role. The full lights-on intro plays once per device. The earlier role-picker scene remains at `?gate=dawn`, where the selected portal is still validated against the account role. Demo credentials are shown only in development builds. On a clean register where the storekeeper already uses username `admin`, the separate administrator defaults to `administrator`; `KUBER_ADMIN_LOGIN` can specify its username.
 
 New registers install the departmental catalogue of 70 distinct consumables (71 supplied rows, with RULLED REGISTER repeated). Opening quantities are zero. On upgrade, the previous catalogue is archived, its history remains readable, and pending material requests for the replaced items are cancelled. A consistent database backup is taken before this migration. Only administrators can access People and create or edit employee records. New accounts default to their personnel number as password; employees can change it later from their profile. Administrators can set a new password or reset to the personnel number. Password hashes cannot be viewed. Settings imports people/assets from CSV or copied Excel cells, with all-or-nothing validation.
 

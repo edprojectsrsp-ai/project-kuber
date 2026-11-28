@@ -1,0 +1,237 @@
+.rsp-proc .proc-shade {
+  background:
+    linear-gradient(90deg, transparent 55%, rgba(4, 9, 18, 0.45) 100%),
+    linear-gradient(to bottom, rgba(4, 9, 18, 0.65), transparent 16%, transparent 72%, rgba(4, 9, 18, 0.55));
+}
+
+.proc-body {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 520px;
+}
+
+.proc-side {
+  align-items: center;
+  padding: 16px 48px 16px 24px;
+}
+
+/* ---------------------------------------------------------------- story */
+
+.proc-story {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 18px;
+  min-width: 0;
+  padding: 0 24px 4px max(28px, env(safe-area-inset-left));
+}
+
+.proc-caption {
+  max-width: 34rem;
+  animation: proc-caption 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.proc-step {
+  margin: 0;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--rsp-melt-soft);
+}
+
+.proc-step span {
+  color: rgba(222, 232, 248, 0.45);
+}
+
+.proc-caption h2 {
+  margin: 6px 0 0;
+  font-size: clamp(1.4rem, 2.2vw, 2rem);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  text-shadow: 0 6px 30px rgba(0, 0, 0, 0.6);
+}
+
+.proc-detail {
+  margin: 6px 0 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--rsp-dim);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.7);
+}
+
+/* A process line: one tick per stage, the current one glowing like hot metal. */
+.proc-rail {
+  --done: 0;
+  position: relative;
+  display: flex;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-width: 54rem;
+}
+
+.proc-rail li {
+  flex: 1;
+  min-width: 0;
+}
+
+.proc-rail button {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 6px 6px 0;
+  border: 0;
+  background: transparent;
+  color: rgba(222, 232, 248, 0.5);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-align: left;
+  transition: color 300ms ease;
+}
+
+.proc-rail button::before {
+  content: "";
+  position: absolute;
+  top: 12px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: rgba(222, 232, 248, 0.14);
+}
+
+.proc-rail button.is-done::before {
+  background: linear-gradient(90deg, rgba(240, 128, 42, 0.75), rgba(240, 128, 42, 0.45));
+}
+
+.proc-rail button.is-current::before {
+  background: linear-gradient(90deg, var(--rsp-melt), rgba(240, 128, 42, 0.1));
+}
+
+.proc-rail i {
+  position: relative;
+  z-index: 1;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #1b2638;
+  border: 2px solid rgba(222, 232, 248, 0.35);
+  transition: transform 300ms ease, background 300ms ease, border-color 300ms ease, box-shadow 300ms ease;
+}
+
+.proc-rail button.is-done i {
+  background: #7a3a14;
+  border-color: rgba(240, 128, 42, 0.8);
+}
+
+.proc-rail button.is-current {
+  color: var(--rsp-ink);
+}
+
+.proc-rail button.is-current i {
+  transform: scale(1.35);
+  background: var(--rsp-melt-soft);
+  border-color: var(--rsp-melt);
+  box-shadow: 0 0 0 4px rgba(240, 128, 42, 0.18), 0 0 16px rgba(255, 170, 80, 0.9);
+}
+
+.rsp-gate.has-motion .proc-rail button.is-current i {
+  animation: proc-pulse 1.6s ease-in-out infinite;
+}
+
+.proc-rail button:hover {
+  color: var(--rsp-ink);
+}
+
+.proc-rail span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes proc-caption {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes proc-pulse {
+  50% {
+    box-shadow: 0 0 0 7px rgba(240, 128, 42, 0.08), 0 0 22px rgba(255, 170, 80, 1);
+  }
+}
+
+/* ---------------------------------------------------------------- stacked (tablet and phone) */
+
+@media (max-width: 1023px) {
+  .rsp-proc .proc-shade {
+    background: linear-gradient(to bottom, rgba(4, 9, 18, 0.6), transparent 14%, transparent 40%, rgba(4, 9, 18, 0.5) 52%);
+  }
+
+  .proc-body {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  .proc-story {
+    flex: none;
+    min-height: calc(40dvh - 52px);
+    gap: 10px;
+    padding: 0 16px;
+    justify-content: flex-end;
+  }
+
+  .proc-caption {
+    padding-top: calc(40dvh - 60px);
+  }
+
+  .proc-caption h2 {
+    font-size: 1.15rem;
+  }
+
+  .proc-detail {
+    display: none;
+  }
+
+  .proc-rail span {
+    display: none;
+  }
+
+  .proc-rail button {
+    align-items: center;
+    padding: 6px 0;
+  }
+
+  .proc-rail button::before {
+    top: 10px;
+  }
+
+  .proc-side {
+    flex: none;
+    padding: 12px 16px 16px;
+    overflow: visible;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .proc-detail {
+    display: block;
+  }
+}

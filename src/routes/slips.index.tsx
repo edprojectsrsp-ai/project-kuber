@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ClipboardList, Plus, Pencil } from "lucide-react";
+import { ClipboardList, Eye, PackageCheck, Pencil, Plus } from "lucide-react";
 import { useSession } from "@/lib/session";
 import { useRegister, personLabel } from "@/lib/store/use-register";
 import type { Slip } from "@/lib/store/types";
@@ -212,23 +212,27 @@ function SlipsPage() {
                 </Link>
                 <SlipStatusBadge status={s.status} />
               </div>
-              <p className="mt-4 text-sm">
-                {s.lines
-                  .map((l) => {
-                    const i = items.find((i) => i.id === l.itemId);
-                    return (
-                      (s.status === "issued" || s.status === "closed"
-                        ? (l.issuedQty ?? l.approvedQty ?? l.qty)
-                        : l.qty) +
-                      " " +
-                      (i?.unit || "") +
-                      " " +
-                      (i?.name || "Item") +
-                      (i?.make ? " · " + i.make : "")
-                    );
-                  })
-                  .join(" / ")}
-              </p>
+              <ul className="mt-4 space-y-2">
+                {s.lines.map((line) => {
+                  const item = items.find((entry) => entry.id === line.itemId);
+                  const qty =
+                    s.status === "issued" || s.status === "closed"
+                      ? (line.issuedQty ?? line.approvedQty ?? line.qty)
+                      : line.qty;
+                  return (
+                    <li key={line.itemId} className="flex items-center gap-3 rounded-xl bg-muted/60 px-2 py-2">
+                      <ItemIcon name={item?.name} icon={item?.icon} badge className="size-9" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium">{item?.name || "Item"}</span>
+                        <span className="block truncate text-xs text-muted-foreground">{item?.make || item?.unit}</span>
+                      </span>
+                      <span className="text-sm font-semibold tabular-nums">
+                        {qty} {item?.unit}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
               {s.purpose && (
                 <p className="mt-1 text-xs text-muted-foreground">
                   {s.purpose}
@@ -237,6 +241,7 @@ function SlipsPage() {
               <div className="mt-4 flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" asChild>
                   <Link to="/slips/$slipId" params={{ slipId: s.id }}>
+                    <Eye />
                     View request
                   </Link>
                 </Button>
@@ -254,12 +259,14 @@ function SlipsPage() {
                 {["open", "approved"].includes(s.status) &&
                   user.role !== "employee" && (
                     <Button size="sm" onClick={() => setReview(s)}>
+                      <PackageCheck />
                       Review & issue
                     </Button>
                   )}
                 {s.status === "issued" && s.personId === user.personId && (
                   <Button size="sm" className="receipt-pulse" asChild>
                     <Link to="/slips/$slipId" params={{ slipId: s.id }}>
+                      <PackageCheck />
                       Confirm receipt
                     </Link>
                   </Button>

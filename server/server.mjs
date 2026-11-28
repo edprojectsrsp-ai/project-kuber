@@ -1,7 +1,8 @@
 import express from 'express';
 import { replaceConsumables } from './consumables.mjs';
 import { openDatabase } from './database.mjs';
-import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { randomBytes, scryptSync, createHash } from 'node:crypto';
+import { noteAttempt, passwordMatches, readSessionToken } from './security.mjs';
 import { mkdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +13,9 @@ const dbPath = process.env.DB_FILE || path.join(root, 'data', 'kuber.db');
 mkdirSync(path.dirname(dbPath), { recursive: true });
 const db = await openDatabase({ filename: dbPath });
 const hash = p => { const salt = randomBytes(16).toString('hex'); return salt + ':' + scryptSync(p, salt, 64).toString('hex'); };
-const check = (p, h) => { const [salt, digest] = h.split(':'); return timingSafeEqual(scryptSync(String(p), salt, 64), Buffer.from(digest, 'hex')); };
+const check = passwordMatches;
+// Unknown accounts still pay one scrypt, so a missing user is not faster than a wrong password.
+const DUMMY_HASH = hash('kuber-equalize');
 const sessionHash = t => createHash('sha256').update(t).digest('hex');
 // Password changes are optional; preserve every existing password hash.
 (await db.prepare('UPDATE accounts SET must_change=0 WHERE must_change!=0').run());
@@ -76,7 +79,8 @@ if ((await read()).data.consumableCatalogueVersion !== 1) {
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '5mb' }));
-app.use((req, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); res.set('Referrer-Policy', 'same-origin'); res.set('X-Frame-Options', 'DENY'); if (req.path.startsWith('/api'))
+app.use((req, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); res.set('Referrer-Policy', 'same-origin'); res.set('X-Frame-Options', 'DENY'); res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()'); res.set('Cross-Origin-Resource-Policy', 'same-origin'); res.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"); if (process.env.COOKIE_SECURE === 'true')
+    res.set('Strict-Transport-Security', 'max-age=15552000'); if (req.path.startsWith('/api'))
     res.set('Cache-Control', 'no-store'); if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers.origin) {
     try {
         if (new URL(req.headers.origin).host !== req.headers.host)
@@ -101,34 +105,29 @@ const helpAttempts = new Map();
 app.get('/api/health', wrap(async (req,res) => {await db.prepare('SELECT 1 AS healthy').get();res.json({ok:true,database:db.engine});}));
 app.post('/api/password-help', wrap(async (req, res) => {
     const key = req.ip;
-    let attempt = helpAttempts.get(key);
-    if (!attempt || attempt.until < Date.now()) {
-        attempt = { count: 0, until: Date.now() + 15 * 60e3 };
-        helpAttempts.set(key, attempt);
-    }
-    if (attempt.count >= 8)
+    const noted = noteAttempt(helpAttempts, key, Date.now(), 15 * 60e3, 8);
+    if (noted.blocked)
         fail('Too many requests. Please try again later.', 429);
-    attempt.count++;
+    noted.attempt.count++;
     const no = String(req.body.personnelNo || '').trim(), p = (await read()).data.people.find(p => p.personnelNo === no && p.status === 'active'), a = p && (await db.prepare('SELECT * FROM accounts WHERE person_id=?').get(p.id));
-    if (a && a.role === req.body.portal && !(await db.prepare("SELECT id FROM password_help WHERE person_id=? AND status='pending'").get(p.id)))
+    if (a && (req.body.portal === undefined || a.role === req.body.portal) && !(await db.prepare("SELECT id FROM password_help WHERE person_id=? AND status='pending'").get(p.id)))
         (await db.prepare('INSERT INTO password_help(person_id,requested_at) VALUES(?,?)').run(p.id, new Date().toISOString()));
     res.json({ message: 'If this account exists, a password-reset request is now available to the administrator. Contact your administrator to receive a temporary password.' });
 }));
 app.post('/api/login', wrap(async (req, res) => {
     const no = String(req.body.personnelNo || '').trim(), key = req.ip + ':' + no;
-    let attempt = attempts.get(key);
-    if (!attempt || attempt.until < Date.now()) {
-        attempt = { count: 0, until: Date.now() + 15 * 60e3 };
-        attempts.set(key, attempt);
-    }
-    if (attempt.count >= 8)
+    const noted = noteAttempt(attempts, key, Date.now(), 15 * 60e3, 8);
+    if (noted.blocked)
         fail('Too many attempts. Try again in 15 minutes.', 429);
     const { data } = (await read()), p = data.people.find(p => p.personnelNo === no && p.status === 'active'), a = p && (await db.prepare('SELECT * FROM accounts WHERE person_id=?').get(p.id));
-    if (!a || !check(req.body.password || '', a.hash)) {
-        attempt.count++;
+    const presented = req.body.password || '';
+    const matches = check(presented, a ? a.hash : DUMMY_HASH);
+    if (!a || !matches) {
+        noted.attempt.count++;
         fail('Personnel number or password is incorrect.', 401);
     }
     attempts.delete(key);
+    (await db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now()));
     const portal = req.body.portal;
     if (portal !== undefined) {
         if (!['store', 'employee', 'admin'].includes(portal))
@@ -142,7 +141,7 @@ app.post('/api/login', wrap(async (req, res) => {
     res.json({ user: pub(p, a) });
 }));
 app.use('/api', async (req, res, next) => { try {
-    const token = req.headers.cookie?.split(';').map(x => x.trim()).find(x => x.startsWith('kuber_session='))?.slice(14);
+    const token = readSessionToken(req.headers.cookie);
     const s = token && (await db.prepare('SELECT * FROM sessions WHERE hash=? AND expires>?').get(sessionHash(token), Date.now()));
     if (!s)
         fail('Please sign in.', 401);
@@ -244,7 +243,7 @@ if (existsSync(path.join(root, 'dist'))) {
     app.get('/{*path}', (req, res) => path.extname(req.path) ? res.status(404).send('File not found.') : res.sendFile(path.join(root, 'dist', 'index.html')));
 }
 const port = Number(process.env.PORT || 4317);
-const server = app.listen(port, process.env.HOST || '127.0.0.1', () => console.log(`Store Ledger running at http://localhost:${port}`));
+const server = app.listen(port, process.env.HOST || '127.0.0.1', () => console.log(`Kuber running at http://localhost:${port}`));
 server.on('error', e => { console.error(e.message); process.exitCode = 1; });
 
 for (const signal of ['SIGINT','SIGTERM']) process.on(signal, () => {server.close(async () => {await db.close();process.exit(0);});});

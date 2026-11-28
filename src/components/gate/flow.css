@@ -1,0 +1,83 @@
+.flow-caption {
+  position: absolute;
+  top: max(22px, env(safe-area-inset-top));
+  right: max(18px, env(safe-area-inset-right));
+  z-index: 5;
+  max-width: min(280px, 46vw);
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(16, 12, 9, 0.72);
+  color: #f6efe4;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-align: right;
+  pointer-events: none;
+}
+
+.flow-anchor {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.flow-anchor span {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(16, 12, 9, 0.62);
+  color: #f6efe4;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.flow-anchor.is-hot span {
+  background: rgba(140, 62, 28, 0.88);
+  color: #fff4e4;
+}
+
+.gate-switch {
+  position: fixed;
+  z-index: 80;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 6px;
+}
+
+.gate-switch button {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(16, 12, 9, 0.78);
+  color: #f6efe4;
+  font: 600 12px/1 Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.gate-switch button[aria-pressed="true"] {
+  background: #e0c48a;
+  color: #1c1915;
+}
+
+@media (max-width: 760px) {
+  .flow-caption {
+    top: max(10px, env(safe-area-inset-top));
+    right: 12px;
+    bottom: auto;
+    max-width: 42vw;
+    font-size: 0.72rem;
+  }
+
+  .kuber-foot {
+    padding-bottom: 28px;
+  }
+}

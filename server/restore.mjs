@@ -7,7 +7,7 @@ import net from 'node:net';
 const root=path.dirname(path.dirname(fileURLToPath(import.meta.url))),target=path.resolve(process.env.DB_FILE||path.join(root,'data','kuber.db')),source=process.argv[2]&&path.resolve(process.argv[2]);
 if(!source||source===target||!existsSync(source))throw Error('Supply the path to a downloaded database backup.');
 const listening=await new Promise(resolve=>{const socket=net.createConnection({host:'127.0.0.1',port:Number(process.env.PORT||4317)});socket.once('connect',()=>{socket.destroy();resolve(true);});socket.once('error',()=>resolve(false));});
-if(listening)throw Error('Stop the Store Ledger server before restoring.');
+if(listening)throw Error('Stop the Kuber server before restoring.');
 const backup=new Database(source,{readonly:true,fileMustExist:true});if(backup.pragma('integrity_check',{simple:true})!=='ok')throw Error('The backup failed its integrity check.');
 const row=backup.prepare('SELECT data FROM register WHERE id=1').get();if(!row||!JSON.parse(row.data).people)throw Error('This is not a Kuber backup.');backup.close();
 if(process.env.MYSQL_URL){

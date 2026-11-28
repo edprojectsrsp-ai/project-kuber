@@ -4,7 +4,8 @@ import { ApprovalDialog } from "@/components/approval-dialog";
 import { askText } from "@/components/text-prompt";
 import { useSession } from "@/lib/session";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Ban, PackageCheck, Pencil, TriangleAlert } from "lucide-react";
+import { ItemIcon } from "@/components/catalog-controls";
 import { toast } from "sonner";
 import { SlipStatusBadge } from "@/components/status-badge";
 import {
@@ -99,7 +100,15 @@ function SlipDetail() {
               const item = items.find((x) => x.id === line.itemId);
               return (
                 <tr key={`${line.itemId}-${i}`} className="border-b border-border/70">
-                  <td className="py-3">{item?.name ?? "Removed item"}{line.approvedQty !== undefined && line.approvedQty < line.qty && <p className="mt-1 text-xs text-warn">Requested {line.qty} · Issued {line.issuedQty ?? line.approvedQty}</p>}</td>
+                  <td className="py-3">
+                    <div className="flex items-center gap-2">
+                      <ItemIcon name={item?.name} icon={item?.icon} badge className="size-8" />
+                      <span>
+                        {item?.name ?? "Removed item"}
+                        {line.approvedQty !== undefined && line.approvedQty < line.qty && <p className="mt-1 text-xs text-warn">Requested {line.qty} · Issued {line.issuedQty ?? line.approvedQty}</p>}
+                      </span>
+                    </div>
+                  </td>
                   <td className="py-3 text-muted-foreground">{item?.make || "—"}</td>
                   <td className="py-3 text-right font-mono tabular-nums">
                     {item ? qtyLabel(slip.status === "open" ? line.qty : line.issuedQty ?? line.approvedQty ?? line.qty, item.unit) : line.qty}
@@ -139,19 +148,20 @@ function SlipDetail() {
       <RequestDialog open={editing} slip={slip} onClose={()=>setEditing(false)}/><ApprovalDialog slip={review?slip:null} onClose={()=>setReview(false)}/>
       {slip.approvalNote && <p className="rounded-xl bg-accent p-4 text-sm">Storekeeper note: {slip.approvalNote}</p>}
       {slip.receiptProblem && <p className="rounded-xl bg-warn-soft p-4 text-sm text-warn">Receipt problem: {slip.receiptProblem}</p>}
-      {slip.status === "issued" && slip.personId === user.personId && <Button variant="outline" onClick={async()=>{const reason=await askText("Describe the missing or incorrect material:");if(reason?.trim()){await reportReceipt(slip.id,reason);toast.success("Problem reported to the storekeeper");}}}>Report a receipt problem</Button>}
-      <div className="flex flex-col gap-2 sm:flex-row">{slip.personId===user.personId && ["open","approved"].includes(slip.status) && <><Button variant="outline" onClick={()=>setEditing(true)}>Edit requirement</Button>{user.role==="employee"&&<Button variant="outline" onClick={async()=>{await cancelSlip(slip.id);toast.success("Request cancelled");}}>Cancel request</Button>}</>}
+      {slip.status === "issued" && slip.personId === user.personId && <Button variant="outline" onClick={async()=>{const reason=await askText("Describe the missing or incorrect material:");if(reason?.trim()){await reportReceipt(slip.id,reason);toast.success("Problem reported to the storekeeper");}}}><TriangleAlert /> Report a receipt problem</Button>}
+      <div className="flex flex-col gap-2 sm:flex-row">{slip.personId===user.personId && ["open","approved"].includes(slip.status) && <><Button variant="outline" onClick={()=>setEditing(true)}><Pencil /> Edit requirement</Button>{user.role==="employee"&&<Button variant="outline" onClick={async()=>{await cancelSlip(slip.id);toast.success("Request cancelled");}}><Ban /> Cancel request</Button>}</>}
         {user.role !== "employee" && ["open","approved"].includes(slip.status) ? (
           <>
             <Button
               className="sm:flex-1"
               onClick={()=>setReview(true)}
             >
+              <PackageCheck />
               Review & issue
             </Button>
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button variant="outline">Cancel slip</Button>
+                <Button variant="outline"><Ban /> Cancel slip</Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
@@ -188,6 +198,7 @@ function SlipDetail() {
               toast.success("Receipt confirmed — slip closed");
             }}
           >
+            <PackageCheck />
             Confirm I received the material
           </Button>
         ) : null}

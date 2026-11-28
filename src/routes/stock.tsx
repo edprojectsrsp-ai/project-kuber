@@ -1,7 +1,7 @@
 import { StockHistory } from "@/components/stock-history";
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { LayoutGrid, List, Plus, PackagePlus, Pencil } from "lucide-react";
+import { History, LayoutGrid, List, Plus, PackagePlus, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/lib/session";
 import { useRegister } from "@/lib/store/use-register";
@@ -220,6 +220,7 @@ function StockPage() {
                     variant="ghost"
                     onClick={() => setHistory(i)}
                   >
+                    <History />
                     History
                   </Button>
                   <Button

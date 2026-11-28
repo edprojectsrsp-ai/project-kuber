@@ -1,11 +1,13 @@
 import { isActiveAsset } from '@/lib/store/asset-status';
 import { useState } from 'react';
+import { ArrowLeftRight, Ban, CircleCheck, ClipboardCheck, Pencil, Send, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSession } from '@/lib/session';
 import { useRegister } from '@/lib/store/use-register';
 import type { AssetRequest } from '@/lib/store/types';
 import { formatDateTime } from '@/lib/format';
-import { CatalogSelect } from './catalog-controls';
+import { CatalogSelect, ItemIcon } from './catalog-controls';
+import { AssetRequestBadge } from './status-badge';
 import { Field } from './form-field';
 import { Button } from './ui/button';
 import { Card, CardContent } from './ui/card';
@@ -50,13 +52,15 @@ export function AssetRequests() {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-lg font-semibold">Asset change requests</h2>
         <p className="text-sm text-muted-foreground">{pending.length} pending · Store prepares changes and the in-charge approves them.</p></div>
-      <Button variant="outline" onClick={() => begin()}>Contact store / Request asset change</Button>
+      <Button variant="outline" onClick={() => begin()}><ArrowLeftRight /> Contact store / Request asset change</Button>
     </div>
     {requests.length === 0 && <p className="text-sm text-muted-foreground">No asset change requests.</p>}
     <div className="grid gap-3">
       {requests.map(request => <Card key={request.id}><CardContent className="space-y-2 p-4">
-        <div className="flex flex-wrap justify-between gap-2"><p className="font-medium">{request.assetLabel} · {request.requestType}</p>
-          <span className="text-sm capitalize">{request.status.replaceAll('-', ' ')}</span></div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex min-w-0 items-center gap-2 font-medium"><ItemIcon name={request.assetLabel} badge className="size-8" /> <span className="truncate">{request.assetLabel} · {request.requestType}</span></p>
+          <AssetRequestBadge status={request.status} />
+        </div>
         <p className="text-sm">{request.requesterName} → {request.toName} · Room {request.room}</p>
         <p className="text-sm">{request.reason}</p>
         {request.replacementLabel && <p className="text-sm">Replacement {request.replacementLabel}</p>}
@@ -65,11 +69,11 @@ export function AssetRequests() {
         {request.reviewNote && <p className="text-sm text-muted-foreground">Review remarks · {request.reviewNote}</p>}
         <p className="text-xs text-muted-foreground">{formatDateTime(request.createdAt)}</p>
         <div className="flex flex-wrap gap-2">
-          {store && ['requested','pending-approval'].includes(request.status) && <Button size="sm" variant="outline" onClick={() => begin(request)}>Prepare / amend</Button>}
+          {store && ['requested','pending-approval'].includes(request.status) && <Button size="sm" variant="outline" onClick={() => begin(request)}><Pencil /> Prepare / amend</Button>}
           {incharge && request.status === 'pending-approval' && request.preparedBy !== user.personId && request.requesterId !== user.personId &&
-            <Button size="sm" onClick={() => { setReview(request); setReviewNote(''); }}>Review for approval</Button>}
+            <Button size="sm" onClick={() => { setReview(request); setReviewNote(''); }}><ClipboardCheck /> Review for approval</Button>}
           {(store || request.requesterId === user.personId) && ['requested','pending-approval'].includes(request.status) &&
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => perform(() => register.cancelAssetRequest(request.id), 'Request cancelled')}>Cancel request</Button>}
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => perform(() => register.cancelAssetRequest(request.id), 'Request cancelled')}><Ban /> Cancel request</Button>}
         </div>
       </CardContent></Card>)}
     </div>
@@ -95,15 +99,15 @@ export function AssetRequests() {
       <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Close</Button><Button disabled={busy || !assetId || !room || (!editing && !remarks.trim()) || (store && requestType === 'Change of asset' && !replacementId)} onClick={() => perform(async () => {
         if(editing) await register.prepareAssetRequest(editing.id,{toHolderId:to==='store'?null:to,room,storeNote:remarks,replacementId});
         else {const id=await register.requestAssetChange({assetId,toHolderId:to==='store'?null:to,room,requestType,reason:remarks});if(store&&requestType==='Change of asset')await register.prepareAssetRequest(id,{toHolderId:to==='store'?null:to,room,storeNote:'',replacementId});}
-      }, editing || store ? 'Submitted for in-charge approval' : 'Request sent to store')}>{editing || store ? 'Submit for approval' : 'Send to store'}</Button></DialogFooter>
+      }, editing || store ? 'Submitted for in-charge approval' : 'Request sent to store')}>{editing || store ? <><Send /> Submit for approval</> : <><Send /> Send to store</>}</Button></DialogFooter>
     </DialogContent></Dialog>
     <Dialog open={!!review} onOpenChange={value => !value && setReview(null)}><DialogContent>
       <DialogHeader><DialogTitle>Review asset change</DialogTitle><DialogDescription>{review?.assetLabel} → {review?.toName} · Room {review?.room}</DialogDescription></DialogHeader>
       <p className="text-sm">{review?.reason}</p>{review?.replacementLabel && <p>Replacement {review.replacementLabel}</p>}
       <p className="text-sm">{review?.storeNote}</p>
       <Field label="Review remarks (required for rejection)"><Textarea aria-label="Review remarks" value={reviewNote} onChange={event => setReviewNote(event.target.value)}/></Field>
-      <DialogFooter><Button variant="outline" disabled={busy || !reviewNote.trim()} onClick={() => review && perform(() => register.rejectAssetRequest(review.id,reviewNote),'Request rejected')}>Reject</Button>
-        <Button disabled={busy} onClick={() => review && perform(() => register.approveAssetRequest(review.id,reviewNote),'Approved and allocation updated')}>Approve and update</Button></DialogFooter>
+      <DialogFooter><Button variant="outline" disabled={busy || !reviewNote.trim()} onClick={() => review && perform(() => register.rejectAssetRequest(review.id,reviewNote),'Request rejected')}><X /> Reject</Button>
+        <Button disabled={busy} onClick={() => review && perform(() => register.approveAssetRequest(review.id,reviewNote),'Approved and allocation updated')}><CircleCheck /> Approve and update</Button></DialogFooter>
     </DialogContent></Dialog>
   </section>;
 }
