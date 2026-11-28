@@ -2,7 +2,8 @@ import { ResetPasswordDialog } from '@/components/admin-notifications';
 import { CatalogSelect } from '@/components/catalog-controls';
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Plus, Users } from "lucide-react";
+import { DoorOpen, MonitorSmartphone, Plus, Users } from "lucide-react";
+import { PersonAvatar } from "@/components/person-avatar";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
 import { Field } from "@/components/form-field";
@@ -42,7 +43,7 @@ function PeoplePage() {
       .filter((p) => (tab === "all" ? true : p.status === tab))
       .filter((p) => {
         if (!query) return true;
-        return `${p.personnelNo} ${p.sailPersonnelNo || ""} ${p.name} ${p.designation} · Room {p.room || "Not set"} ${p.section}`.toLowerCase().includes(query);
+        return `${p.personnelNo} ${p.sailPersonnelNo || ""} ${p.name} ${p.designation} ${p.room || ""} ${p.section}`.toLowerCase().includes(query);
       })
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [people, q, tab]);
@@ -89,37 +90,40 @@ function PeoplePage() {
           }
         />
       ) : (
-        <ul className="grid gap-2 sm:grid-cols-2">
+        <ul className="grid gap-3 sm:grid-cols-2">
           {filtered.map((person) => {
             const held = assets.filter((a) => a.holderId === person.id);
+            const retired = person.status === "retired";
             return (
               <li key={person.id}>
-                <Card>
-                  <CardContent className="flex flex-col gap-3 p-4">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="font-medium">{person.name}</p>
-                        <p className="text-sm text-muted-foreground">
-                          RSP {person.personnelNo || "—"} · SAIL {person.sailPersonnelNo || "—"} · {person.designation} · {person.section} · Room {person.room || "Not set"}
+                <Card className="h-full">
+                  <CardContent className="flex h-full flex-col gap-3 p-4">
+                    <div className="flex items-start gap-3">
+                      <PersonAvatar name={person.name} muted={retired} className="size-11 text-sm" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="font-semibold leading-tight">{person.name}</p>
+                          {retired && <Badge variant="cancelled">Retired</Badge>}
+                        </div>
+                        <p className="mt-0.5 text-sm text-muted-foreground">
+                          {[person.designation, person.section].filter(Boolean).join(" · ") || "No designation"}
                         </p>
                       </div>
-                      {person.status === "retired" ? (
-                        <Badge variant="cancelled">Retired</Badge>
-                      ) : (
-                        <Badge variant="closed">Active</Badge>
-                      )}
                     </div>
-                    <p className="text-sm tabular-nums text-muted-foreground">
-                      Room {person.room || "Not set"} · {held.length} asset{held.length === 1 ? "" : "s"}
-                      {held.length > 0
-                        ? ` · ${held
-                            .slice(0, 3)
-                            .map((a) => a.assetNo)
-                            .join(", ")}`
-                        : ""}
-                    </p>
-                    {(person.mobile || person.email) && <p className="text-sm text-muted-foreground">{person.mobile} {person.email}</p>}
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      <span className="meta-chip">RSP <b>{person.personnelNo || "—"}</b></span>
+                      {person.sailPersonnelNo && <span className="meta-chip">SAIL <b>{person.sailPersonnelNo}</b></span>}
+                      <span className={"meta-chip" + (person.room ? "" : " meta-chip-empty")}><DoorOpen className="size-3.5" />{person.room || "No room"}</span>
+                      <span className={"meta-chip" + (held.length ? "" : " meta-chip-empty")}><MonitorSmartphone className="size-3.5" />{held.length} asset{held.length === 1 ? "" : "s"}</span>
+                    </div>
+                    {held.length > 0 && (
+                      <p className="truncate font-mono text-xs text-muted-foreground" title={held.map((a) => a.assetNo).join(", ")}>
+                        {held.slice(0, 4).map((a) => a.assetNo).join(" · ")}
+                        {held.length > 4 ? ` +${held.length - 4} more` : ""}
+                      </p>
+                    )}
+                    {(person.mobile || person.email) && <p className="text-sm text-muted-foreground">{[person.mobile, person.email].filter(Boolean).join(" · ")}</p>}
+                    <div className="mt-auto flex flex-wrap gap-2 border-t pt-3">
                       <Button size="sm" variant="outline" onClick={()=>setReset(person)}>Reset password</Button><Button size="sm" variant="outline" onClick={() => setEditing(person)}>
                         Edit
                       </Button>

@@ -1,7 +1,7 @@
 import { StockHistory } from "@/components/stock-history";
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { History, LayoutGrid, List, Plus, PackagePlus, Pencil } from "lucide-react";
+import { ArrowUpDown, History, Info, LayoutGrid, List, PackagePlus, PackageSearch, Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/lib/session";
 import { useRegister } from "@/lib/store/use-register";
@@ -28,21 +28,59 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { EmptyState } from "@/components/empty-state";
 export const Route = createFileRoute("/stock")({
   validateSearch: (s: Record<string, unknown>): { filter?: string } => ({
-    filter: ["low", "critical", "healthy"].includes(String(s.filter))
+    filter: ["low", "critical", "out", "healthy"].includes(String(s.filter))
       ? String(s.filter)
       : undefined,
   }),
   component: StockPage,
 });
-export function stockTone(q: number) {
-  return q < 5
-    ? "bg-red-50 text-red-700 border-red-200"
-    : q < 10
-      ? "bg-orange-50 text-orange-700 border-orange-200"
-      : "bg-emerald-50 text-emerald-700 border-emerald-200";
+type StockLevel = "out" | "critical" | "low" | "healthy";
+export function stockLevel(n: number): StockLevel {
+  return n <= 0 ? "out" : n < 5 ? "critical" : n < 10 ? "low" : "healthy";
 }
+const LEVELS: Record<StockLevel, { label: string; pill: string; bar: string; dot: string }> = {
+  out: { label: "Out of stock", pill: "border-red-600 bg-red-600 text-white", bar: "bg-red-500", dot: "bg-red-600" },
+  critical: { label: "Very low", pill: "border-red-200 bg-red-50 text-red-700", bar: "bg-red-500", dot: "bg-red-400" },
+  low: { label: "Low stock", pill: "border-orange-200 bg-orange-50 text-orange-700", bar: "bg-orange-400", dot: "bg-orange-400" },
+  healthy: { label: "Healthy", pill: "border-emerald-200 bg-emerald-50 text-emerald-700", bar: "bg-emerald-500", dot: "bg-emerald-500" },
+};
+const FILTERS = [
+  ["all", "All", ""],
+  ["low", "Needs restock", "bg-orange-400"],
+  ["critical", "Very low", "bg-red-400"],
+  ["out", "Out of stock", "bg-red-600"],
+  ["healthy", "Healthy", "bg-emerald-500"],
+] as const;
+const SORTS = { name: "Name A–Z", lowest: "Lowest stock first", highest: "Highest stock first" } as const;
+type SortKey = keyof typeof SORTS;
+const available = (i: InventoryItem) => i.availableQty ?? i.qty;
+function inFilter(n: number, filter?: string) {
+  if (filter === "low") return n < 10;
+  if (filter === "critical") return n < 5;
+  if (filter === "out") return n <= 0;
+  if (filter === "healthy") return n >= 10;
+  return true;
+}
+
+function StockPill({ n }: { n: number }) {
+  const level = LEVELS[stockLevel(n)];
+  return <span className={"inline-flex shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium " + level.pill}>{level.label}</span>;
+}
+
+// Scaled to 20 so the 5 and 10 thresholds sit at a quarter and a half; anything above 20 reads as full.
+function StockMeter({ n, className = "" }: { n: number; className?: string }) {
+  const pct = Math.max(n > 0 ? 4 : 0, Math.min(100, (n / 20) * 100));
+  return (
+    <div className={"stock-meter " + className} aria-hidden="true">
+      <span className={LEVELS[stockLevel(n)].bar} style={{ width: pct + "%" }} />
+    </div>
+  );
+}
+
 function StockPage() {
   const user = useSession((s) => s.user)!;
   const staff = user.role !== "employee";
@@ -53,34 +91,67 @@ function StockPage() {
     [view, setView] = useState<"grid" | "list">(() =>
       localStorage.getItem("kuber-inventory-view") === "list" ? "list" : "grid",
     ),
+    [sort, setSort] = useState<SortKey>(() => {
+      const saved = localStorage.getItem("kuber-inventory-sort");
+      return saved && saved in SORTS ? (saved as SortKey) : "name";
+    }),
     [editing, setEditing] = useState<InventoryItem | "new" | null>(null),
     [receiving, setReceiving] = useState<InventoryItem | null>(null),
     [request, setRequest] = useState(false),
     [history, setHistory] = useState<InventoryItem | null>(null);
-  const filtered = items
-    .filter((i) => {
-      const n = i.availableQty ?? i.qty;
-      return (
-        (!filter ||
-          (filter === "low"
-            ? n < 10
-            : filter === "critical"
-              ? n < 5
-              : n >= 10)) &&
-        [i.name, i.make, i.category, i.unit, i.qty, n]
-          .join(" ")
-          .toLowerCase()
-          .includes(q.toLowerCase())
-      );
-    })
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const query = q.trim().toLowerCase();
+  const searched = items.filter((i) =>
+    [i.name, i.make, i.category, i.unit, i.qty, available(i)].join(" ").toLowerCase().includes(query),
+  );
+  const filtered = searched
+    .filter((i) => inFilter(available(i), filter))
+    .sort((a, b) =>
+      sort === "lowest"
+        ? available(a) - available(b) || a.name.localeCompare(b.name)
+        : sort === "highest"
+          ? available(b) - available(a) || a.name.localeCompare(b.name)
+          : a.name.localeCompare(b.name),
+    );
+  const setFilter = (key: string) =>
+    void navigate({ to: "/stock", search: { filter: key === "all" ? undefined : key } });
+  const clear = () => {
+    setQ("");
+    setFilter("all");
+  };
+  const actions = (i: InventoryItem, compact: boolean) =>
+    staff && (
+      <>
+        <Button
+          size="sm"
+          variant="outline"
+          aria-label={compact ? "Receive stock for " + i.name : undefined}
+          title={compact ? "Receive stock" : undefined}
+          className={compact ? "size-9 p-0" : undefined}
+          onClick={() => setReceiving(i)}
+        >
+          <PackagePlus className="size-4" />
+          {!compact && "Receive stock"}
+        </Button>
+        <Button size="sm" variant="ghost" title="Stock history" aria-label={"Stock history for " + i.name} className="size-9 p-0" onClick={() => setHistory(i)}>
+          <History className="size-4" />
+        </Button>
+        <Button size="sm" variant="ghost" title="Edit item" aria-label={"Edit " + i.name} className="size-9 p-0" onClick={() => setEditing(i)}>
+          <Pencil className="size-4" />
+        </Button>
+      </>
+    );
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      {items.some(item=>item.sampleBalance) && <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Sample opening balances are present for setup. Record verified quantities using physical count adjustment.</p>}
+    <div className="mx-auto max-w-6xl space-y-5">
+      {items.some((item) => item.sampleBalance) && (
+        <p role="status" className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-3.5 text-sm text-amber-950">
+          <Info className="mt-0.5 size-4 shrink-0 text-amber-700" />
+          Sample opening balances are present for setup. Record verified quantities using physical count adjustment.
+        </p>
+      )}
       <PageHeader
         eyebrow="Material catalogue"
         title="Inventory"
-        description="Red: below 5 · Orange: 5–9 · Green: 10 or more. Stock updates when material is issued."
+        description="Quantities show what is available after open requests. Stock updates when material is issued."
         actions={
           staff ? (
             <Button onClick={() => setEditing("new")}>
@@ -92,155 +163,156 @@ function StockPage() {
           )
         }
       />
-      <div className="flex flex-wrap items-center gap-3">
-        <SearchField
-          className="min-w-48 flex-1"
-          value={q}
-          onChange={setQ}
-          placeholder="Search name, make, category, unit or quantity…"
-        />
-        <select
-          aria-label="Stock availability"
-          className="h-10 rounded-xl border bg-card px-3 text-sm"
-          value={filter || "all"}
-          onChange={(e) =>
-            void navigate({
-              to: "/stock",
-              search: {
-                filter: e.target.value === "all" ? undefined : e.target.value,
-              },
-            })
-          }
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        <SearchField className="min-w-48 basis-full sm:basis-0 sm:flex-1" value={q} onChange={setQ} placeholder="Search name, make, category or unit…" />
+        <Select
+          value={sort}
+          onValueChange={(v) => {
+            setSort(v as SortKey);
+            localStorage.setItem("kuber-inventory-sort", v);
+          }}
         >
-          <option value="all">All stock</option>
-          <option value="low">Low stock · below 10</option>
-          <option value="critical">Very low · below 5</option>
-          <option value="healthy">Healthy · 10 or more</option>
-        </select>
-        <div className="flex gap-1 rounded-xl border bg-card p-1">
+          <SelectTrigger aria-label="Sort inventory" className="h-11 flex-1 sm:w-48 sm:flex-none">
+            <ArrowUpDown className="size-4 shrink-0 text-muted-foreground" />
+            <span className="flex-1 text-left"><SelectValue /></span>
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(SORTS) as SortKey[]).map((key) => (
+              <SelectItem key={key} value={key}>{SORTS[key]}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <div className="flex gap-1 rounded-xl border bg-card p-1" role="group" aria-label="Layout">
           {(["grid", "list"] as const).map((v) => (
             <Button
               key={v}
-              aria-label={v === "grid" ? "Grid view" : "List view"}
+              aria-label={v === "grid" ? "Card view" : "List view"}
+              title={v === "grid" ? "Card view" : "List view"}
               aria-pressed={view === v}
               size="icon"
               variant={view === v ? "secondary" : "ghost"}
+              className="size-9"
               onClick={() => {
                 setView(v);
                 localStorage.setItem("kuber-inventory-view", v);
               }}
             >
-              {v === "grid" ? (
-                <LayoutGrid className="size-4" />
-              ) : (
-                <List className="size-4" />
-              )}
+              {v === "grid" ? <LayoutGrid className="size-4" /> : <List className="size-4" />}
             </Button>
           ))}
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">
-        {filtered.length} of {items.length} items
-      </p>
-      {!filtered.length && <p role="status" className="rounded-xl border bg-card p-6 text-sm text-muted-foreground">No materials match this search and stock filter.</p>}
-      <div
-        className={
-          view === "grid"
-            ? "grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
-            : "space-y-2"
-        }
-      >
-        {filtered.map((i) => {
-          const n = i.availableQty ?? i.qty;
+      <div role="tablist" aria-label="Stock availability" className="chip-row">
+        {FILTERS.map(([key, label, dot]) => {
+          const active = (filter || "all") === key;
+          const count = searched.filter((i) => inFilter(available(i), key)).length;
           return (
-            <article
-              key={i.id}
-              className={
-                "min-w-0 rounded-2xl border bg-card p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md " +
-                (view === "list" ? "flex flex-wrap items-center gap-4" : "")
-              }
-            >
-              <div
-                className={
-                  "flex min-w-0 items-start gap-3 " +
-                  (view === "list" ? "min-w-52 flex-1" : "")
-                }
-              >
-                <ItemIcon name={i.name} icon={i.icon} badge className={view === "grid" ? "size-12" : "size-10"} />
-                <div className="min-w-0">
-                  <h2 className="item-description font-semibold">{i.name}</h2>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {i.make || "Generic"} · {i.category}
-                  </p>
-                </div>
-              </div>
-              <div
-                className={
-                  "flex items-center justify-between gap-3 " +
-                  (view === "grid" ? "mt-6" : "min-w-44")
-                }
-              >
-                <p className="text-3xl font-semibold tabular-nums">
-                  {n}{" "}
-                  <span className="text-sm font-normal text-muted-foreground">
-                    {i.unit}
-                  </span>
-                </p>
-                <span
-                  className={
-                    "rounded-full border px-2.5 py-1 text-xs font-medium " +
-                    stockTone(n)
-                  }
-                >
-                  {n < 5 ? "Very low" : n < 10 ? "Low stock" : "Healthy"}
-                </span>
-              </div>
-              {(i.reservedQty ?? 0) > 0 && (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {i.qty} on shelf · {i.reservedQty} reserved
-                </p>
-              )}
-              {staff && (
-                <div
-                  className={
-                    "flex gap-2 " +
-                    (view === "grid" ? "mt-5 border-t pt-4" : "")
-                  }
-                >
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setReceiving(i)}
-                  >
-                    <PackagePlus className="size-4" />
-                    Receive stock
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setHistory(i)}
-                  >
-                    <History />
-                    History
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={"Edit " + i.name}
-                    onClick={() => setEditing(i)}
-                  >
-                    <Pencil className="size-4" />
-                  </Button>
-                </div>
-              )}
-            </article>
+            <button key={key} role="tab" aria-selected={active} onClick={() => setFilter(key)} className={"filter-chip" + (active ? " filter-chip-active" : "")}>
+              {dot && <span className={"size-2 rounded-full " + dot} />}
+              {label}
+              <span className="filter-chip-count">{count}</span>
+            </button>
           );
         })}
       </div>
-      {!filtered.length && (
-        <p className="rounded-2xl border border-dashed p-12 text-center text-muted-foreground">
-          No matching inventory items.
-        </p>
+      <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+        <span>
+          {filtered.length} of {items.length} items
+          {(query || filter) && filtered.length !== items.length && (
+            <button className="ml-2 font-medium text-primary hover:underline" onClick={clear}>Clear filters</button>
+          )}
+        </span>
+        <span className="hidden items-center gap-3 sm:flex" aria-label="Stock level key">
+          <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-emerald-500" />10+</span>
+          <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-orange-400" />5–9</span>
+          <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-red-400" />1–4</span>
+          <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-red-600" />0</span>
+        </span>
+      </div>
+      {!filtered.length ? (
+        <EmptyState
+          icon={PackageSearch}
+          title="No materials match"
+          hint={query ? `Nothing matches “${q.trim()}” with this stock filter.` : "No items are in this stock range right now."}
+          action={<Button variant="outline" onClick={clear}>Clear filters</Button>}
+        />
+      ) : view === "grid" ? (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {filtered.map((i) => {
+            const n = available(i);
+            return (
+              <article
+                key={i.id}
+                className={
+                  "flex min-w-0 flex-col rounded-2xl border bg-card p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md" +
+                  (n <= 0 ? " border-red-200 bg-gradient-to-b from-red-50/60 to-card" : "")
+                }
+              >
+                <div className="flex min-w-0 items-start gap-3">
+                  <ItemIcon name={i.name} icon={i.icon} badge className="size-12" />
+                  <div className="min-w-0">
+                    <h2 className="item-description font-semibold leading-snug">{i.name}</h2>
+                    <p className="mt-0.5 text-sm text-muted-foreground">{i.make || "Generic"} · {i.category}</p>
+                  </div>
+                </div>
+                <div className="mt-5 flex items-end justify-between gap-3">
+                  <p className={"text-3xl leading-none font-semibold tabular-nums" + (n <= 0 ? " text-red-700" : "")}>
+                    {n} <span className="text-sm font-normal text-muted-foreground">{i.unit}</span>
+                  </p>
+                  <StockPill n={n} />
+                </div>
+                <StockMeter n={n} className="mt-3" />
+                {(i.reservedQty ?? 0) > 0 && (
+                  <p className="mt-2 text-xs text-muted-foreground">{i.qty} on shelf · {i.reservedQty} reserved</p>
+                )}
+                {staff && (
+                  <div className="mt-auto pt-4">
+                    <div className="flex items-center gap-1 border-t pt-3">
+                      {actions(i, false)}
+                    </div>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
+          <div className={"hidden gap-4 border-b bg-muted/60 px-4 py-2.5 text-xs font-medium tracking-wide text-muted-foreground uppercase sm:grid " + (staff ? "sm:grid-cols-[minmax(0,1fr)_10rem_8rem_8.5rem]" : "sm:grid-cols-[minmax(0,1fr)_10rem_8rem]")}>
+            <span>Item</span>
+            <span>Available</span>
+            <span>Status</span>
+            {staff && <span className="sr-only">Actions</span>}
+          </div>
+          <ul className="divide-y">
+            {filtered.map((i) => {
+              const n = available(i);
+              return (
+                <li
+                  key={i.id}
+                  className={"grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 transition hover:bg-muted/40 " + (staff ? "sm:grid-cols-[minmax(0,1fr)_10rem_8rem_8.5rem]" : "sm:grid-cols-[minmax(0,1fr)_10rem_8rem]")}
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <ItemIcon name={i.name} icon={i.icon} badge className="size-9" />
+                    <div className="min-w-0">
+                      <p className="item-description text-sm leading-snug font-medium">{i.name}</p>
+                      <p className="truncate text-xs text-muted-foreground">{i.make || "Generic"} · {i.category}</p>
+                    </div>
+                  </div>
+                  <div className="text-right sm:text-left">
+                    <p className={"text-sm font-semibold tabular-nums" + (n <= 0 ? " text-red-700" : "")}>
+                      {n} <span className="font-normal text-muted-foreground">{i.unit}</span>
+                      {(i.reservedQty ?? 0) > 0 && <span className="ml-1 text-xs font-normal text-muted-foreground">({i.reservedQty} reserved)</span>}
+                    </p>
+                    <StockMeter n={n} className="mt-1.5 ml-auto w-20 sm:ml-0 sm:w-28" />
+                  </div>
+                  <div className="hidden sm:block"><StockPill n={n} /></div>
+                  {staff && <div className="col-span-2 -mt-1 flex gap-1 pl-12 sm:col-span-1 sm:mt-0 sm:justify-end sm:pl-0">{actions(i, true)}</div>}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
       <Dialog
         open={!!editing}

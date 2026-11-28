@@ -16,6 +16,7 @@ test('specific stationery and equipment descriptions take precedence over genera
     'INK STAMP PAD':'stamp', 'STEPLER PIN':'staples', 'STEPLER MACHINE (Light)':'stapler',
     'C.FAN 48"':'fan', 'FILE,PLASTIC COATED,PINK,280X350MM':'folder',
     'Air conditioner':'ac', 'Sofa':'sofa', 'Chair':'chair',
+    'USB optical mouse':'mouse', 'USB keyboard':'keyboard', 'USB PEN DRIVE 32GB':'usb',
   };
   for(const [description,key] of Object.entries(cases))assert.equal(resolveItemIcon(description),key,description);
   assert.equal(resolveItemIcon('SAFETY SHOE,INDUSTRIAL,SIZE:4','safety'),'shoe');

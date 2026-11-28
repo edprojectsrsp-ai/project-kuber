@@ -203,3 +203,26 @@ main h1 { letter-spacing:-.045em; }
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
+
+/* Filter chips: same shape as the request tabs, with a colour key and live count. */
+.chip-row { display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-inline:-1rem;padding:2px 1rem 4px; }
+.chip-row::-webkit-scrollbar { display:none; }
+@media (min-width:640px) { .chip-row { flex-wrap:wrap;overflow:visible;margin-inline:0;padding-inline:0; } }
+.filter-chip { display:inline-flex;flex-shrink:0;align-items:center;gap:8px;padding:8px 12px;border-radius:12px;background:var(--color-card);color:var(--color-muted-foreground);font-size:.875rem;white-space:nowrap;box-shadow:inset 0 0 0 1px var(--color-border);transition:background-color .18s,color .18s,box-shadow .18s; }
+.filter-chip:hover { background:var(--color-muted);color:var(--color-foreground); }
+.filter-chip-active,.filter-chip-active:hover { background:var(--color-primary);color:var(--color-primary-foreground);box-shadow:0 2px 8px rgb(0 113 227 / .22); }
+.filter-chip-count { min-width:20px;padding:0 6px;border-radius:999px;background:var(--color-muted);color:var(--color-muted-foreground);font-size:.7rem;font-weight:600;font-variant-numeric:tabular-nums;text-align:center; }
+.filter-chip-active .filter-chip-count { background:rgb(255 255 255 / .22);color:inherit; }
+
+/* Stock meter: quarter and half ticks mark the 5 and 10 thresholds. */
+.stock-meter { position:relative;height:6px;overflow:hidden;border-radius:999px;background:var(--color-muted); }
+.stock-meter > span { display:block;height:100%;border-radius:inherit;transition:width .4s var(--ease-smooth-out); }
+.stock-meter::before,.stock-meter::after { content:'';position:absolute;top:0;bottom:0;width:2px;background:var(--color-card);opacity:.9; }
+.stock-meter::before { left:25%; }
+.stock-meter::after { left:50%; }
+
+/* Compact labelled facts on people cards. */
+.meta-chip { display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:8px;background:var(--color-muted);color:var(--color-muted-foreground);font-size:.75rem; }
+.meta-chip b { color:var(--color-foreground);font-weight:600;font-variant-numeric:tabular-nums; }
+.meta-chip-empty { background:transparent;box-shadow:inset 0 0 0 1px var(--color-border);opacity:.8; }
+.person-avatar { display:inline-grid;flex-shrink:0;place-items:center;border-radius:50%;background:var(--color-muted);color:var(--color-muted-foreground);font-weight:650;letter-spacing:.02em; }

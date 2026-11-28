@@ -75,6 +75,9 @@ const rules: [RegExp, ItemIconKey][] = [
   [/tonn?er|cartridge|catridge|ribbon/i, 'ink'],
   [/printer|xerox\s*machine/i, 'printer'],
   [/laptop/i, 'laptop'],
+  // The device wins over its connector: "USB optical mouse" is a mouse, not a pen drive.
+  [/mouse/i, 'mouse'],
+  [/keyboard/i, 'keyboard'],
   [/\bups\b|battery/i, 'battery'],
   [/scanner/i, 'scanner'],
   [/projector/i, 'projector'],
@@ -88,8 +91,6 @@ const rules: [RegExp, ItemIconKey][] = [
   [/marker|pencil|\bpen\b/i, 'pen'],
   [/paper|letterhead|note\s*sheet|\ba[ -]?[34]\b|ream/i, 'paper'],
   [/ink|\bgum\b|glue|adhesive|soap/i, 'liquid'],
-  [/mouse/i, 'mouse'],
-  [/keyboard/i, 'keyboard'],
   [/cable|wire/i, 'cable'],
   [/bulb|light/i, 'bulb'],
   [/\btag\b/i, 'tag'],

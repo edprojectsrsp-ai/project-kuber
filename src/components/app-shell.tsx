@@ -106,7 +106,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <main className="min-w-0 px-4 pt-5 pb-32 lg:ml-64 lg:px-8 lg:pt-8 lg:pb-10">
         {syncError&&<p role="alert" className="mb-4 rounded-xl bg-warn-soft p-3 text-sm text-warn">Connection interrupted. Displayed records may be out of date. Reconnect before saving.</p>}
-        <div className="mb-4 flex items-center justify-between gap-3 text-xs text-muted-foreground"><span>{user.name} · {user.role === "admin" ? "Administrator" : user.role === "store" ? "Storekeeper" : "User"} · Shared register</span><div className="flex items-center gap-3">{user.role!=="employee"&&<StockNotifications/>}{user.role==="admin"?<AdminNotifications/>:<ContactAdministrator compact/>}<button className="lg:hidden text-primary" onClick={logout}>Sign out</button></div></div><div key={pathname} className="page-rise">
+        <div className="mb-4 flex items-center justify-between gap-3 text-xs text-muted-foreground"><span className="min-w-0 truncate">{user.name} · {user.role === "admin" ? "Administrator" : user.role === "store" ? "Storekeeper" : "User"} · Shared register</span><div className="flex items-center gap-3">{user.role!=="employee"&&<StockNotifications/>}{user.role==="admin"?<AdminNotifications/>:<ContactAdministrator compact/>}<button className="whitespace-nowrap text-primary lg:hidden" onClick={logout}>Sign out</button></div></div><div key={pathname} className="page-rise">
           {forbidden ? <p>Administrator access required.</p> : children}
         </div>
       </main>
