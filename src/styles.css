@@ -226,3 +226,4 @@ main h1 { letter-spacing:-.045em; }
 .meta-chip b { color:var(--color-foreground);font-weight:600;font-variant-numeric:tabular-nums; }
 .meta-chip-empty { background:transparent;box-shadow:inset 0 0 0 1px var(--color-border);opacity:.8; }
 .person-avatar { display:inline-grid;flex-shrink:0;place-items:center;border-radius:50%;background:var(--color-muted);color:var(--color-muted-foreground);font-weight:650;letter-spacing:.02em; }
+.filter-chip-active svg { color:currentColor !important; }

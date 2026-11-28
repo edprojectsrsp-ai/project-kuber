@@ -7,7 +7,8 @@ import { useSession } from "@/lib/session";
 import { MyAssets } from "@/components/employee-home";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowLeftRight, MonitorSmartphone, Pencil, Plus, Power, RotateCcw } from "lucide-react";
+import { ArrowLeftRight, DoorOpen, MonitorSmartphone, Pencil, Plus, Power, RotateCcw, UserRound } from "lucide-react";
+import { PersonAvatar } from "@/components/person-avatar";
 import { toast } from "sonner";
 import { AuditBoard } from "@/components/audit-board";
 import { EmptyState } from "@/components/empty-state";
@@ -66,11 +67,10 @@ function AssetsPage() {
   const unallocated = assets.filter(asset=>isActiveAsset(asset)&&!asset.holderId);
   const deactivated = assets.filter(asset=>!isActiveAsset(asset));
 
-  const filtered = useMemo(() => {
+  const scoped = useMemo(() => {
     const query = q.trim().toLowerCase();
     return assets
       .filter(a=>mode==="unallocated"?isActiveAsset(a)&&!a.holderId:mode==="deactivated"?!isActiveAsset(a):true)
-      .filter((a) => (kind === "all" ? true : a.kind === kind))
       .filter((a) => {
         if (holder === "all") return true;
         if (holder === "store") return !a.holderId && isActiveAsset(a);
@@ -85,7 +85,16 @@ function AssetsPage() {
           .includes(query);
       })
       .sort((a, b) => a.assetNo.localeCompare(b.assetNo));
-  }, [assets, mode, kind, holder, room, q, people]);
+  }, [assets, mode, holder, room, q, people]);
+  const filtered = useMemo(() => scoped.filter((a) => kind === "all" || a.kind === kind), [scoped, kind]);
+  const kindCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const a of scoped) counts.set(a.kind, (counts.get(a.kind) || 0) + 1);
+    const order = [...kinds, ...[...counts.keys()].filter((k) => !kinds.includes(k))];
+    return order.filter((k) => counts.has(k) || k === kind).map((k) => [k, counts.get(k) || 0] as const);
+  }, [scoped, kinds, kind]);
+  const inMode = mode === "unallocated" ? unallocated.length : mode === "deactivated" ? deactivated.length : assets.length;
+  const clearFilters = () => { setQ(""); setKind("all"); setHolder("all"); setRoom("all"); };
   const requests = useRegister((s) => s.assetRequests || []);
   const catalogRooms = useRegister((s) => s.catalogs?.rooms || []);
   const roomOptions = useMemo(() => [...new Map(assets.map(asset => {
@@ -128,21 +137,27 @@ function AssetsPage() {
           </TabsList>
         </Tabs>
         {mode === "register" ? <AssetLayoutSwitch value={layout} onChange={setLayout} /> : null}
-        <div className={mode === "audit" ? "hidden" : "flex flex-col gap-3 sm:flex-row sm:flex-wrap"}>
+        <div className={mode === "audit" ? "hidden" : "flex flex-wrap gap-2 sm:gap-3"}>
           <SearchField
             value={q}
             onChange={setQ}
-            placeholder="Search number, make, person or room"
-            className="sm:flex-1"
+            placeholder="Search number, ASR, make, person or room"
+            className="min-w-48 basis-full sm:basis-0 sm:flex-1"
           />
-          <select aria-label="Filter asset type" className="h-10 rounded-xl border bg-card px-3 text-sm" value={kind} onChange={e=>setKind(e.target.value)}><option value="all">All kinds</option>{kinds.map(k=><option value={k} key={k}>{k}</option>)}</select>
-          <select aria-label="Filter room" className="h-10 max-w-full rounded-xl border bg-card px-3 text-sm sm:max-w-52" value={room} onChange={e=>setRoom(e.target.value)}>
-            <option value="all">All rooms</option>
-            {roomOptions.map(label => <option value={label} key={label}>{label}</option>)}
-          </select>
+          <Select value={room} onValueChange={setRoom}>
+            <SelectTrigger aria-label="Filter room" className="min-w-0 flex-1 sm:w-48 sm:flex-none">
+              <DoorOpen className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate text-left"><SelectValue /></span>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All rooms</SelectItem>
+              {roomOptions.map(label => <SelectItem value={label} key={label}>{label}</SelectItem>)}
+            </SelectContent>
+          </Select>
           {mode === "register" && <Select value={holder} onValueChange={setHolder}>
-            <SelectTrigger className="sm:w-52">
-              <SelectValue placeholder="Holder" />
+            <SelectTrigger aria-label="Filter holder" className="min-w-0 flex-1 sm:w-52 sm:flex-none">
+              <UserRound className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate text-left"><SelectValue placeholder="Holder" /></span>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Everyone</SelectItem>
@@ -157,6 +172,25 @@ function AssetsPage() {
             </SelectContent>
           </Select>}
         </div>
+        {mode !== "audit" && (
+          <div role="tablist" aria-label="Asset type" className="chip-row">
+            <button role="tab" aria-selected={kind === "all"} onClick={() => setKind("all")} className={"filter-chip" + (kind === "all" ? " filter-chip-active" : "")}>
+              All types<span className="filter-chip-count">{scoped.length}</span>
+            </button>
+            {kindCounts.map(([k, count]) => (
+              <button key={k} role="tab" aria-selected={kind === k} onClick={() => setKind(kind === k ? "all" : k)} className={"filter-chip" + (kind === k ? " filter-chip-active" : "")}>
+                <ItemIcon name={k} className="size-4" />
+                {k}<span className="filter-chip-count">{count}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {mode !== "audit" && (
+          <p className="text-xs text-muted-foreground">
+            {filtered.length} of {inMode} assets
+            {!(broad && kind === "all") && <button className="ml-2 font-medium text-primary hover:underline" onClick={clearFilters}>Clear filters</button>}
+          </p>
+        )}
       </div>
 
       {mode === "register" && visible.some(isActiveAsset) && <AssetOverview assets={visible.filter(isActiveAsset)} />}
@@ -194,7 +228,7 @@ function AssetsPage() {
             <table className="w-full text-sm">
               <thead className="border-b border-border bg-muted/60 text-left text-xs tracking-wide text-muted-foreground uppercase">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Asset no.</th>
+                  <th className="px-4 py-3 font-medium whitespace-nowrap">Asset no.</th>
                   <th className="px-4 py-3 font-medium">Kind / make</th>
                   <th className="px-4 py-3 font-medium">With</th>
                   <th className="px-4 py-3 font-medium">Location</th>
@@ -204,7 +238,7 @@ function AssetsPage() {
               </thead>
               <tbody>
                 {filtered.map((asset) => (
-                  <tr key={asset.id} className="border-b border-border last:border-0">
+                  <tr key={asset.id} className="border-b border-border transition-colors last:border-0 hover:bg-muted/40">
                     <td className="px-4 py-3">
                       <button
                         type="button"
@@ -218,17 +252,24 @@ function AssetsPage() {
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3"><ItemIcon name={asset.kind} badge className="size-10"/><span className="item-description">{asset.kind} · {asset.make} {asset.model}</span></div>
                     </td>
-                    <td className="px-4 py-3">{personName(people, asset.holderId)}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{asset.location || "—"}</td>
+                    <td className="px-4 py-3">
+                      {asset.holderId ? (
+                        <span className="flex items-center gap-2"><PersonAvatar name={personName(people, asset.holderId)} className="size-7 text-[10px]" />{personName(people, asset.holderId)}</span>
+                      ) : (
+                        <span className="text-muted-foreground italic">Unallocated</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-muted-foreground">{asset.location ? <span className="flex items-center gap-1.5"><DoorOpen className="size-3.5 shrink-0" />{asset.location}</span> : "—"}</td>
                     <td className="px-4 py-3">
                       <AssetStatusBadge status={asset.status} />
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <div className="flex justify-end gap-2">
-                        {isActiveAsset(asset) && <Button size="sm" variant="outline" onClick={() => setTransfer(asset)}><ArrowLeftRight /> {asset.holderId ? "Change allocation" : "Allocate"}</Button>}
-                        {asset.status !== 'condemned' && <Button size="sm" variant="outline" onClick={() => setLifecycle(asset)}>{asset.status === 'deactivated' ? <><RotateCcw /> Reactivate</> : <><Power /> Deactivate</>}</Button>}
-                        <Button size="sm" variant="ghost" onClick={() => setEditing(asset)}>
-                          <Pencil /> Edit
+                      <div className="flex items-center justify-end gap-1">
+                        {isActiveAsset(asset) && <Button size="sm" variant="outline" className="whitespace-nowrap" onClick={() => setTransfer(asset)}><ArrowLeftRight /> {asset.holderId ? "Change allocation" : "Allocate"}</Button>}
+                        {asset.status === 'deactivated' && <Button size="sm" variant="outline" onClick={() => setLifecycle(asset)}><RotateCcw /> Reactivate</Button>}
+                        {isActiveAsset(asset) && asset.status !== 'condemned' && <Button size="sm" variant="ghost" className="size-9 p-0 text-muted-foreground hover:text-destructive" title="Deactivate" aria-label={"Deactivate " + asset.assetNo} onClick={() => setLifecycle(asset)}><Power /></Button>}
+                        <Button size="sm" variant="ghost" className="size-9 p-0" title="Edit" aria-label={"Edit " + asset.assetNo} onClick={() => setEditing(asset)}>
+                          <Pencil />
                         </Button>
                       </div>
                     </td>
