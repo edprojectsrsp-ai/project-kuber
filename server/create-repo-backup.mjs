@@ -13,7 +13,7 @@ const directory = process.env.KUBER_BACKUP_DIR || path.join(root, 'backups');
 const privateDirectory = process.env.KUBER_BACKUP_KEY_DIR || path.join(root, 'data', 'recovery-keys');
 mkdirSync(directory, { recursive: true });
 mkdirSync(privateDirectory, { recursive: true });
-const temporary = path.join(root, 'data', `${stem}.snapshot.db`);
+const temporary = path.join(privateDirectory, `${stem}.snapshot.db`);
 try {
 if (process.env.MYSQL_URL) {
   // Deliberately omit DB_FILE: backup must never migrate a stale local SQLite file into MySQL.

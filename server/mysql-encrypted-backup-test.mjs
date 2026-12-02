@@ -30,7 +30,7 @@ try {
     env: { ...process.env, MYSQL_TABLE_PREFIX: prefix, DB_FILE: path.join(directory, 'must-not-be-used.db'), KUBER_BACKUP_DIR: backupDir, KUBER_BACKUP_KEY_DIR: keyDir },
     encoding: 'utf8', windowsHide: true,
   });
-  assert.equal(result.status, 0, 'The isolated MySQL encrypted backup command failed.');
+  assert.equal(result.status, 0, `The isolated MySQL encrypted backup command failed: ${result.stderr}`);
   const backupFile = readdirSync(backupDir).find(f => f.endsWith('.db.enc'));
   const keyFile = readdirSync(keyDir).find(f => f.endsWith('.key.txt'));
   assert.ok(backupFile && keyFile, 'Encrypted backup and recovery key must both exist.');
