@@ -1,10 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
-import { FlowScreen } from "@/components/gate/flow-screen";
-import { GateScreen, type GatePhase, type GatePortal } from "@/components/gate/gate-screen";
-import { readGateLook, storeGateLook, type GateLook } from "@/components/gate/gate-look";
-import { PlantGate } from "@/components/plant-gate/plant-gate";
-import { ProcessGate } from "@/components/process-gate/process-gate";
+import { FlowScreen, type GatePhase, type GatePortal } from "@/components/gate/flow-screen";
 import { api, useSession } from "@/lib/session";
 import { refreshRegister } from "@/lib/store/use-register";
 import "./gate/flow.css";
@@ -40,12 +36,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [departed, setDeparted] = useState(false);
-  const [look, setLook] = useState<GateLook>(readGateLook);
 
-  function chooseLook(next: GateLook) {
-    storeGateLook(next);
-    setLook(next);
-  }
 
   useEffect(() => {
     let active = true;
@@ -64,7 +55,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setReady(false);
-    if (!user) return;
+    if (!user || user.mustChange) return;
     let active = true;
     const load = () =>
       refreshRegister()
@@ -83,7 +74,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       active = false;
       clearInterval(timer);
     };
-  }, [user?.personId]);
+  }, [user?.personId, user?.mustChange]);
 
   useEffect(() => {
     if (!(user && ready) || reduced) return;
@@ -106,10 +97,10 @@ export function SessionGate({ children }: { children: ReactNode }) {
     setError("");
     try {
       if (recovering) {
-        await api("/password-help", { personnelNo: username, portal: portal ?? undefined });
+        await api("/password-help", { personnelNo: username });
         setSent(true);
       } else {
-        const response = await api("/login", { personnelNo: username, password, portal: portal ?? undefined });
+        const response = await api("/login", { personnelNo: username, password });
         setUser(response.user);
         void navigate({ to: "/" });
       }
@@ -134,49 +125,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       .catch((reason) => setError(reason.message));
   };
 
-  const SceneGate = look === "process" ? ProcessGate : PlantGate;
-  const gate =
-    look === "plant" || look === "process" ? (
-      <SceneGate
-        phase={checking || user ? "opening" : "login"}
-        exiting={Boolean(user && ready && !reduced)}
-        recovering={recovering}
-        sent={sent}
-        error={user ? "" : error}
-        busy={busy}
-        username={username}
-        password={password}
-        reduced={reduced}
-        showRetry={Boolean(user && !ready && error)}
-        status={status}
-        onUsername={setUsername}
-        onPassword={setPassword}
-        onToggleRecover={onToggleRecover}
-        onSubmit={onSubmit}
-        onRetry={onRetry}
-      />
-    ) : look === "counter" ? (
-      <GateScreen
-        phase={phase}
-        exiting={Boolean(user && ready && !reduced)}
-        portal={portal}
-        recovering={recovering}
-        sent={sent}
-        error={error}
-        busy={busy}
-        username={username}
-        password={password}
-        reduced={reduced}
-        showRetry={Boolean(user && !ready && error)}
-        status={status}
-        onSelect={select}
-        onUsername={setUsername}
-        onPassword={setPassword}
-        onToggleRecover={onToggleRecover}
-        onSubmit={onSubmit}
-        onRetry={onRetry}
-      />
-    ) : (
+  const gate = (
       <FlowScreen
         phase={phase}
         exiting={Boolean(user && ready && !reduced)}
@@ -199,23 +148,17 @@ export function SessionGate({ children }: { children: ReactNode }) {
       />
     );
 
+  if (user?.mustChange) return <ResetPasswordGate onDone={() => setUser(null)} />;
   return (
     <>
       {user && ready ? children : null}
       {showGate ? gate : null}
-      {showGate ? (
-        <nav className="gate-switch" aria-label="Sign-in scene">
-          <button type="button" aria-pressed={look === "flow"} onClick={() => chooseLook("flow")}>
-            Plant line
-          </button>
-          <button type="button" aria-pressed={look === "process"} onClick={() => chooseLook("process")}>
-            Process tour
-          </button>
-          <button type="button" aria-pressed={look === "counter"} onClick={() => chooseLook("counter")}>
-            Counter
-          </button>
-        </nav>
-      ) : null}
+
     </>
   );
+}
+
+function ResetPasswordGate({onDone}:{onDone:()=>void}) {
+  const [next,setNext]=useState(''), [confirm,setConfirm]=useState(''), [error,setError]=useState(''), [busy,setBusy]=useState(false);
+  return <main className="flex min-h-dvh items-center justify-center bg-background p-4"><form className="w-full max-w-md space-y-4 rounded-2xl border bg-card p-6 shadow-sm" onSubmit={async e=>{e.preventDefault();if(next!==confirm){setError('Passwords do not match.');return}setBusy(true);setError('');try{await api('/password',{old:'111111',password:next});onDone()}catch(e){setError((e as Error).message)}finally{setBusy(false)}}}><h1 className="text-xl font-semibold">Choose a new password</h1><p className="text-sm text-muted-foreground">Your administrator reset your password. Create a new one before continuing.</p><label className="block text-sm">New password<input type="password" autoComplete="new-password" minLength={10} maxLength={128} required value={next} onChange={e=>setNext(e.target.value)} className="mt-1 h-10 w-full rounded-lg border bg-background px-3"/></label><label className="block text-sm">Confirm new password<input type="password" autoComplete="new-password" required value={confirm} onChange={e=>setConfirm(e.target.value)} className="mt-1 h-10 w-full rounded-lg border bg-background px-3"/></label>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}<button disabled={busy} className="w-full rounded-lg bg-primary p-3 font-medium text-primary-foreground">{busy?'Saving…':'Change password and sign in again'}</button><button type="button" className="w-full text-sm text-muted-foreground" onClick={async()=>{await api('/logout',{});onDone()}}>Sign out</button></form></main>;
 }

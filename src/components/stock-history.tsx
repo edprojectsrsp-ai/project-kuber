@@ -35,6 +35,7 @@ export function StockHistory({
   );
 }
 function HistoryForm({ id }: { id: string }) {
+  const needsApproval = useRegister(s => s.settings.stockCorrectionApprovalRequired === true);
   const item = useRegister((s) => s.items.find((i) => i.id === id))!;
   const moves = useRegister((s) => s.moves).filter((m) => m.itemId === id);
   const [count, setCount] = useState(item.qty),
@@ -59,13 +60,13 @@ function HistoryForm({ id }: { id: string }) {
             e.preventDefault();
             setBusy(true);
             try {
-              await useRegister.getState().adjustStock(id, count, note);
+              const result = await useRegister.getState().adjustStock(id, count, note);
               setNote("");
               setAdjusting(false);
               toast.success(
-                "Physical count recorded with an adjustment movement",
+                result.pending ? "Reduction submitted for administrator approval" : "Physical count recorded",
               );
-            } finally {
+            } catch (error) { toast.error((error as Error).message); } finally {
               setBusy(false);
             }
           }}
@@ -83,7 +84,7 @@ function HistoryForm({ id }: { id: string }) {
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />
-          <Button disabled={busy || !note.trim()}>Save count</Button>
+          <p className="text-xs text-muted-foreground">{needsApproval ? 'A lower count must be submitted by the storekeeper and approved by an administrator.' : 'Only the storekeeper can record a lower count; approval is currently off.'}</p><Button disabled={busy || !note.trim()}>Save count</Button>
         </form>
       )}
       <div className="space-y-2">

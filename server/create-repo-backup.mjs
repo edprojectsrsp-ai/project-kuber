@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
+import { openDatabase } from './database.mjs';
 import { randomBytes, createCipheriv, createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -8,16 +9,26 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const label = process.argv[2] || new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 if (!/^[\d-]+$/.test(label)) throw Error('Use a date label such as 2026-11-04.');
 const stem = `kuber-${label}-${randomBytes(4).toString('hex')}`;
-const directory = path.join(root, 'backups');
-const privateDirectory = path.join(root, 'data', 'recovery-keys');
+const directory = process.env.KUBER_BACKUP_DIR || path.join(root, 'backups');
+const privateDirectory = process.env.KUBER_BACKUP_KEY_DIR || path.join(root, 'data', 'recovery-keys');
 mkdirSync(directory, { recursive: true });
 mkdirSync(privateDirectory, { recursive: true });
 const temporary = path.join(root, 'data', `${stem}.snapshot.db`);
-const source = new Database(process.env.DB_FILE || path.join(root, 'data', 'kuber.db'), { readonly: true, fileMustExist: true });
 try {
-  await source.backup(temporary);
-} finally {
-  source.close();
+if (process.env.MYSQL_URL) {
+  // Deliberately omit DB_FILE: backup must never migrate a stale local SQLite file into MySQL.
+  const source = await openDatabase({ url: process.env.MYSQL_URL });
+  try {
+    if (!(await source.prepare('SELECT id FROM register WHERE id=1').get())) throw Error('MySQL register is empty; refusing to create an incorrect backup.');
+    await source.backup(temporary);
+  } finally { await source.close(); }
+} else {
+  const source = new Database(process.env.DB_FILE || path.join(root, 'data', 'kuber.db'), { readonly: true, fileMustExist: true });
+  try { await source.backup(temporary); } finally { source.close(); }
+}
+} catch (error) {
+  if (existsSync(temporary)) unlinkSync(temporary);
+  throw error;
 }
 try {
   const snapshot = new Database(temporary);

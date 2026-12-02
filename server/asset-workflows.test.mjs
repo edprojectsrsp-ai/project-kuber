@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sampleRegister } from '../src/lib/store/seed.ts';
-import { applyAction, visibleData } from './domain.mjs';
+import { applyAction, visibleData, normalizeRooms, migratePersonRoomsV2 } from './domain.mjs';
 import { consumableDescriptions, replaceConsumables } from './consumables.mjs';
 
 const store = {personId:'p5',name:'Storekeeper',role:'store'};
@@ -25,10 +25,11 @@ test('store deactivation removes active custody, preserves history and allows ex
   assert.throws(()=>act(data,store,'requestAssetChange',{assetId:asset.id,room:'101',reason:'Invalid'}),/deactivated/);
   act(data,store,'updateAsset',asset.id,{notes:'Kept for spares',holderId:null,location:asset.location});
   assert.equal(asset.status,'deactivated');assert.equal(asset.notes,'Kept for spares');
-  assert.throws(()=>act(data,store,'reactivateAsset',asset.id,''),/reason/);
-  act(data,store,'reactivateAsset',asset.id,'Repaired and inspected');
+  assert.throws(()=>act(data,incharge,'reactivateAsset',asset.id,''),/reason/);
+  assert.throws(()=>act(data,store,'reactivateAsset',asset.id,'Repaired and inspected'),/administrator/);
+  act(data,incharge,'reactivateAsset',asset.id,'Repaired and inspected');
   assert.equal(asset.status,'unallocated');assert.equal(asset.holderId,null);assert.equal(data.events[0].type,'reactivated');
-  assert.throws(()=>act(data,store,'reactivateAsset',asset.id,'Retry'),/Only a deactivated/);
+  assert.throws(()=>act(data,incharge,'reactivateAsset',asset.id,'Retry'),/Only a deactivated/);
 });
 
 test('deactivation cancels source changes and sends an unavailable replacement back to the store', () => {
@@ -68,6 +69,7 @@ test('catalogue replacement retains history, cancels obsolete pending requests a
 
 test('employee request, store amendment and independent approval update only the requested asset', () => {
   const data=sampleRegister(), asset=data.assets.find(a=>a.holderId==='p1'), other=data.assets.find(a=>a.holderId==='p1'&&a.id!==asset.id);
+  data.assets.filter(a=>a.holderId==='p2'&&a.kind===asset.kind).forEach(a=>{a.holderId=null;});
   const request=act(data,employee,'requestAssetChange',{assetId:asset.id,toHolderId:'p2',room:'205',reason:'Seat transfer',requestType:'Transfer'});
   assert.equal(asset.holderId,'p1');
   assert.throws(()=>act(data,incharge,'approveAssetRequest',request,''),/store must prepare/i);
@@ -75,16 +77,17 @@ test('employee request, store amendment and independent approval update only the
   assert.throws(()=>act(data,store,'approveAssetRequest',request,''),/in-charge/);
   const otherRoom=other.location;
   act(data,incharge,'approveAssetRequest',request,'Approved');
-  assert.equal(asset.holderId,'p2');assert.equal(asset.location,'206');assert.equal(other.location,otherRoom);
+  assert.equal(asset.holderId,'p2');assert.equal(asset.location,data.people.find(p=>p.id==='p2').room);assert.equal(other.location,otherRoom);
   assert.equal(data.assetRequests[0].status,'approved');
   assert.throws(()=>act(data,incharge,'approveAssetRequest',request,''),/prepare/);
   act(data,store,'receiveStock',data.items[0].id,1,'Receipt');
-  assert.equal(asset.location,'206');
+  assert.equal(asset.location,data.people.find(p=>p.id==='p2').room);
   assert.match(data.events[0].note,/Approved asset request/);
 });
 
 test('nominated in-charge can approve but cannot submit or approve their own preparation', () => {
   const data=sampleRegister(), asset=data.assets.find(a=>a.holderId==='p1');
+  data.assets.filter(a=>a.holderId==='p2'&&a.kind===asset.kind).forEach(a=>{a.holderId=null;});
   act(data,incharge,'updateSettings',{storeInchargeId:'p2'});
   const reviewer={personId:'p2',name:'Reviewer',role:'employee'};
   const request=act(data,store,'requestAssetChange',{assetId:asset.id,toHolderId:'p2',room:'202',reason:'Transfer'});
@@ -105,7 +108,7 @@ test('replacement is atomic and stale or occupied replacements are rejected befo
   assert.equal(asset.holderId,'p1');replacement.holderId=null;
   act(data,incharge,'approveAssetRequest',request,'Verified replacement');
   assert.equal(asset.holderId,null);assert.equal(asset.location,'Store');
-  assert.equal(replacement.holderId,'p1');assert.equal(replacement.location,'101');
+  assert.equal(replacement.holderId,'p1');assert.equal(replacement.location,data.people.find(p=>p.id==='p1').room);
 });
 
 test('ownership, pending duplicates, cancellation, rejection and preparation permissions', () => {
@@ -121,7 +124,7 @@ test('ownership, pending duplicates, cancellation, rejection and preparation per
   act(data,incharge,'rejectAssetRequest',second,'Retain with employee');
   assert.equal(asset.holderId,'p1');assert.equal(data.assetRequests[0].status,'rejected');
   const third=act(data,store,'requestAssetChange',draft);
-  act(data,incharge,'updateAsset',asset.id,{location:'Moved elsewhere'});
+  act(data,incharge,'updateRoom','p1','Moved elsewhere');
   assert.throws(()=>act(data,incharge,'approveAssetRequest',third,''),/changed after/);
 });
 
@@ -143,4 +146,91 @@ test('directory upsert retains both personnel numbers and limits employee contac
   const person=data.people.find(p=>p.personnelNo==='999001');assert.equal(person.sailPersonnelNo,'E999001');assert.equal(person.mobile,'0000000000');assert.equal(person.room,'');
   const view=visibleData(data,employee);assert.ok(view.people.every(p=>p.id==='p1'));
   const recipient=view.assetRecipients.find(p=>p.id===person.id);assert.equal(recipient.name,'Updated Person');assert.equal(recipient.address,undefined);assert.equal(recipient.mobile,undefined);
+});
+
+
+test('workspace reconciliation records the reason and explicitly keeps or displaces existing devices', () => {
+  const data=sampleRegister();
+  const incoming=data.assets.find(a=>!a.holderId&&a.kind==='CPU');
+  const existing=data.assets.find(a=>a.holderId==='p1'&&a.kind==='CPU');
+  const room=existing.location;
+  data.settings.assetApprovalRequired=true;
+  assert.throws(()=>act(data,store,'auditAssign',incoming.id,'p1',room,'Initial setup',true),/administrators/);
+  assert.throws(()=>act(data,store,'updateSettings',{assetApprovalRequired:false}),/administrator/);
+  act(data,incharge,'updateSettings',{assetApprovalRequired:false});
+  assert.throws(()=>act(data,store,'auditAssign',incoming.id,'p1',room,'Initial setup',true),/already has/);
+  act(data,incharge,'updateSettings',{assetApprovalRequired:true});
+  assert.throws(()=>act(data,incharge,'auditAssign',incoming.id,'p1',room,'Additional workstation verified',true),/already has/);
+  act(data,incharge,'auditAssign',incoming.id,'p1',room,'Replacement physically verified',false);
+  assert.equal(existing.holderId,null);assert.equal(existing.status,'unallocated');
+  assert.equal(existing.location,room);assert.equal(incoming.holderId,'p1');
+  assert.equal(data.events[0].note,'Replacement physically verified');
+  assert.throws(()=>act(data,incharge,'auditAssign',incoming.id,'p1',room,'',true),/reason/);
+});
+
+
+test('CPU and monitor are limited per holder while multiple printers are allowed', () => {
+ const data=sampleRegister();
+ for(const kind of ['CPU','Monitor']){
+  const existing=data.assets.find(a=>a.holderId==='p1'&&a.kind===kind);
+  assert.ok(existing);
+  assert.throws(()=>act(data,store,'addAsset',{assetNo:'EXTRA-'+kind,kind,holderId:'p1'}),/already has/);
+  const spare=act(data,store,'addAsset',{assetNo:'SPARE-'+kind,kind,holderId:null});
+  assert.throws(()=>act(data,incharge,'auditAssign',spare,'p1','101','Keep both',true),/already has/);
+ }
+ const one=act(data,store,'addAsset',{assetNo:'TEST-PRINTER-1',kind:'Printer',holderId:'p1'});
+ const two=act(data,store,'addAsset',{assetNo:'TEST-PRINTER-2',kind:'Printer',holderId:null});
+ act(data,incharge,'auditAssign',two,'p1','101','Second printer');
+ assert.equal(data.assets.find(a=>a.id===one).holderId,'p1');
+ assert.equal(data.assets.find(a=>a.id===two).holderId,'p1');
+});
+
+
+test('fictitious Administrator cannot be allocated assets; real administrators remain eligible',()=>{
+ const d=sampleRegister();d.people.push({id:'p_admin',personnelNo:'admin',name:'Administrator',status:'active'});
+ const asset=d.assets.find(a=>!a.holderId);
+ assert.throws(()=>act(d,incharge,'auditAssign',asset.id,'p_admin','101','Test'),/Administrator account/);
+ assert.throws(()=>act(d,store,'addAsset',{assetNo:'ADMIN-ASSET',kind:'Laptop',holderId:'p_admin'}),/Administrator account/);
+ assert.throws(()=>act(d,store,'requestAssetChange',{assetId:asset.id,toHolderId:'p_admin',room:'101',reason:'Test'}),/Administrator account/);
+ assert.equal(asset.holderId,null);
+});
+
+
+test('custom asset and inventory fields preserve hidden values and require administrator configuration',()=>{
+ const d=sampleRegister();assert.throws(()=>act(d,store,'saveFormField',{entity:'asset',type:'text',label:'Serial label'}),/administrators/);
+ const field=act(d,incharge,'saveFormField',{entity:'asset',type:'text',label:'Warranty',kind:'Laptop',required:true});
+ assert.throws(()=>act(d,store,'addAsset',{assetNo:'LAP-CUSTOM',kind:'Laptop'}),/Warranty/);
+ const a=act(d,store,'addAsset',{assetNo:'LAP-CUSTOM',kind:'Laptop',customFields:{[field]:'2027'}});
+ act(d,incharge,'saveFormField',{...d.formFields[0],enabled:false});act(d,store,'updateAsset',a,{notes:'updated',customFields:{}});
+ assert.equal(d.assets.find(x=>x.id===a).customFields[field],'2027');
+ const field2=act(d,incharge,'saveFormField',{entity:'inventory',type:'number',label:'Weight',kind:'Other'});
+ assert.throws(()=>act(d,store,'addItem',{name:'Custom item',category:'Other',unit:'nos',minQty:1,customFields:{[field2]:'not-number'}}),/valid number/);
+});
+
+test('room migration records prior locations, preserves unallocated assets and makes pending changes stale', () => {
+  const data=sampleRegister(); normalizeRooms(data);
+  const asset=data.assets.find(a=>a.holderId==='p1'), loose=data.assets.find(a=>!a.holderId);
+  const previousLoose=loose.location, priorTag=asset.assetNo;
+  asset.location='Previous physical room'; asset.updatedAt='2020-01-01T00:00:00.000Z';
+  const request=act(data,store,'requestAssetChange',{assetId:asset.id,toHolderId:null,room:'Store',reason:'Return'});
+  assert.equal(migratePersonRoomsV2(data),true);
+  assert.equal(data.roomModelVersion,2);assert.equal(asset.location,data.people.find(p=>p.id==='p1').room);
+  assert.equal(asset.assetNo,priorTag);assert.equal(loose.location,previousLoose);
+  assert.match(data.events.find(e=>e.assetId===asset.id).note,/Previous physical room/);
+  assert.throws(()=>act(data,incharge,'approveAssetRequest',request,'Checked'),/changed after/);
+  const snapshot=structuredClone(data);assert.equal(migratePersonRoomsV2(data),false);assert.deepEqual(data,snapshot);
+});
+
+test('holder room changes follow all assets and stale recipient changes need preparation again', () => {
+  const data=sampleRegister();normalizeRooms(data);migratePersonRoomsV2(data);
+  const person=data.people.find(p=>p.id==='p1');const held=data.assets.filter(a=>a.holderId===person.id);
+  held[0].location='Old mismatch';act(data,incharge,'updatePerson',person.id,{room:'101',roomName:''});
+  assert.equal(person.roomName,'');assert.ok(held.every(a=>a.location==='101'));
+  const a=held[0];data.assets.filter(x=>x.holderId==='p2'&&x.kind===a.kind).forEach(x=>{x.holderId=null;});
+  const request=act(data,store,'requestAssetChange',{assetId:a.id,toHolderId:'p2',room:'ignored',reason:'Transfer'});
+  act(data,incharge,'updateRoom','p2','202');
+  assert.throws(()=>act(data,incharge,'approveAssetRequest',request,'Checked'),/room changed/);
+  act(data,store,'prepareAssetRequest',request,{toHolderId:'p2',room:'ignored'});
+  act(data,incharge,'approveAssetRequest',request,'Checked');assert.equal(a.location,'202');
+  assert.throws(()=>act(data,incharge,'updateAsset',a.id,{location:'Another room'}),/person’s room/);
 });

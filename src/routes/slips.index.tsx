@@ -80,11 +80,11 @@ function SlipsPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <PageHeader
-        eyebrow={user.role === "employee" ? "My store" : "Store desk"}
+        eyebrow={(user.role === 'employee' || user.role === 'owner') ? "My store" : "Store desk"}
         title="Requests & material ledger"
         description="Open → awaiting receipt → received. The ledger records each item issued, with its date."
         actions={
-          user.role === "employee" ? (
+          (user.role === 'employee' || user.role === 'owner') ? (
             <Button onClick={() => setRequest(true)}>
               <Plus className="size-4" />
               Request material
@@ -257,7 +257,7 @@ function SlipsPage() {
                     </Button>
                   )}
                 {["open", "approved"].includes(s.status) &&
-                  user.role !== "employee" && (
+                  (user.role !== 'employee' && user.role !== 'owner') && (
                     <Button size="sm" onClick={() => setReview(s)}>
                       <PackageCheck />
                       Review & issue

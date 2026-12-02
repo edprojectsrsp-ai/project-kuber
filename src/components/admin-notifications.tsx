@@ -4,7 +4,6 @@ import { toast } from "sonner";
 import { api, useSession } from "@/lib/session";
 import type { Person } from "@/lib/store/types";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
 import {
   Dialog,
   DialogContent,
@@ -141,80 +140,6 @@ export function ResetPasswordDialog({
   person: Person | null;
   onClose: () => void;
 }) {
-  const [password, setPassword] = useState(""),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
-  const reset = async (useDefault: boolean) => {
-    if (!person) return;
-    setBusy(true);
-    setError("");
-    try {
-      await api("/accounts/" + person.id + "/reset", { useDefault, password });
-      setPassword("");
-      toast.success(
-        useDefault ? "Password reset to personnel number" : "Password reset",
-      );
-      onClose();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog
-      open={!!person}
-      onOpenChange={(v) => {
-        if (!v) {
-          onClose();
-          setPassword("");
-          setError("");
-        }
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            <KeyRound className="mr-2 inline size-5" />
-            Reset password
-          </DialogTitle>
-          <DialogDescription>
-            {person?.name} · {person?.personnelNo}. Existing passwords are
-            hashed and cannot be viewed. Resetting signs the user out of all
-            devices.
-          </DialogDescription>
-        </DialogHeader>
-        <label className="space-y-2 text-sm">
-          New password
-          <Input
-            aria-label="Temporary password"
-            type="password"
-            autoComplete="new-password"
-            minLength={10}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="At least 10 characters"
-          />
-        </label>
-        <Button
-          disabled={busy || password.length < 10}
-          onClick={() => void reset(false)}
-        >
-          Set new password
-        </Button>
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={() => void reset(true)}
-        >
-          Reset to personnel number ({person?.personnelNo})
-        </Button>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  return <Dialog open={!!person} onOpenChange={open=>{if(!open)onClose()}}><DialogContent><DialogHeader><DialogTitle><KeyRound className="mr-2 inline size-5"/>Reset password</DialogTitle><DialogDescription>{person?.name} · {person?.personnelNo}. This signs the user out and resets their password to 111111. They must choose a new password at their next sign-in.</DialogDescription></DialogHeader><Button disabled={busy} onClick={async()=>{if(!person)return;setBusy(true);setError('');try{await api('/accounts/'+person.id+'/reset',{});toast.success('Password reset to 111111');onClose()}catch(e){setError((e as Error).message)}finally{setBusy(false)}}}>Reset password to 111111</Button>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}</DialogContent></Dialog>;
 }

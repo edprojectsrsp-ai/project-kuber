@@ -4,7 +4,8 @@ import { ArrowLeft, ArrowRight, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointer } from "react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import type { GatePhase, GatePortal } from "./gate-screen";
+export type GatePortal = "store" | "employee" | "admin";
+export type GatePhase = "opening" | "welcome" | "login";
 import type { BeatId, StationId } from "./flow-frame";
 import type { FlowAnchors, FlowScene } from "./flow-scene";
 import "./gate.css";
@@ -240,10 +241,10 @@ export function FlowScreen(props: FlowScreenProps) {
             <form className="kuber-sheet" data-portal={kind} onSubmit={props.onSubmit} aria-busy={props.busy}>
               <button type="button" className="kuber-back" onClick={() => props.onSelect(null)}>
                 <ArrowLeft />
-                Choose another role
+                Back to home
               </button>
               <p className="kuber-sheet-kicker">{NAMES[kind]}</p>
-              <h2>{props.recovering ? "Forgot password" : `${NAMES[kind]} login`}</h2>
+              <h2>{props.recovering ? "Forgot password" : "Sign in"}</h2>
               <p className="kuber-sheet-copy">
                 {props.recovering ? "Request help from your administrator." : "Welcome back to Kuber."}
               </p>
@@ -255,7 +256,7 @@ export function FlowScreen(props: FlowScreenProps) {
                     autoComplete="username"
                     autoCapitalize="none"
                     spellCheck={false}
-                    placeholder={kind === "admin" ? "Administrator username" : "Personnel number"}
+                    placeholder="Personnel number or username"
                     value={props.username}
                     onChange={(event) => props.onUsername(event.target.value)}
                     required
@@ -294,11 +295,6 @@ export function FlowScreen(props: FlowScreenProps) {
                 <button type="submit" className="kuber-submit" disabled={props.busy}>
                   {props.busy ? "Please wait…" : props.recovering ? "Request password reset" : "Sign in"}
                 </button>
-                <p className="kuber-demo">
-                  Demo username: {kind === "admin" ? "admin" : kind === "store" ? "103900" : "104821"}
-                  <br />
-                  Initial password: Kuber@2026
-                </p>
                 <button type="button" className="kuber-quiet" onClick={props.onToggleRecover}>
                   {props.recovering ? "Back to sign in" : "Forgot password? Contact administrator"}
                 </button>

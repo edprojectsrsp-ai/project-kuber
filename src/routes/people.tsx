@@ -1,6 +1,6 @@
 import { ResetPasswordDialog } from '@/components/admin-notifications';
 import { CatalogSelect } from '@/components/catalog-controls';
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { DoorOpen, MonitorSmartphone, Plus, Users } from "lucide-react";
 import { PersonAvatar } from "@/components/person-avatar";
@@ -23,7 +23,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useRegister } from "@/lib/store/use-register";
+import { useRegister, refreshRegister } from "@/lib/store/use-register";
+import { api, useSession } from "@/lib/session";
 import type { Person } from "@/lib/store/types";
 
 export const Route = createFileRoute("/people")({ component: PeoplePage });
@@ -32,6 +33,10 @@ function PeoplePage() {
   const people = useRegister((s) => s.people);
   const assets = useRegister((s) => s.assets);
   const [q, setQ] = useState("");
+  const [inline, setInline] = useState<string|null>(null);
+  const [roles, setRoles] = useState<Record<string,string>>({});
+  const loadRoles = () => api<{person_id:string;role:string}[]>('/account-roles').then(rows=>setRoles(Object.fromEntries(rows.map(r=>[r.person_id,r.role]))));
+  useEffect(()=>{void loadRoles().catch(e=>toast.error(e.message));},[]);
   const [tab, setTab] = useState<"active" | "retired" | "all">("active");
   const [editing, setEditing] = useState<Person | null | "new">(null);
   const [reset,setReset]=useState<Person|null>(null);
@@ -43,7 +48,7 @@ function PeoplePage() {
       .filter((p) => (tab === "all" ? true : p.status === tab))
       .filter((p) => {
         if (!query) return true;
-        return `${p.personnelNo} ${p.sailPersonnelNo || ""} ${p.name} ${p.designation} ${p.room || ""} ${p.section}`.toLowerCase().includes(query);
+        return `${p.personnelNo} ${p.sailPersonnelNo || ""} ${p.name} ${p.designation} ${p.room || ""} ${p.roomName || ""} ${p.section}`.toLowerCase().includes(query);
       })
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [people, q, tab]);
@@ -52,7 +57,7 @@ function PeoplePage() {
     <div className="mx-auto max-w-6xl space-y-6">
       <PageHeader
         eyebrow="Holders"
-        title="People"
+        title="Manage users"
         description="Everyone who can hold an asset or raise a store slip. When someone retires, send their machines to store or to the next person."
         actions={
           <Button onClick={() => setEditing("new")}>
@@ -113,7 +118,7 @@ function PeoplePage() {
                     <div className="flex flex-wrap gap-1.5">
                       <span className="meta-chip">RSP <b>{person.personnelNo || "—"}</b></span>
                       {person.sailPersonnelNo && <span className="meta-chip">SAIL <b>{person.sailPersonnelNo}</b></span>}
-                      <span className={"meta-chip" + (person.room ? "" : " meta-chip-empty")}><DoorOpen className="size-3.5" />{person.room || "No room"}</span>
+                      <span className={"meta-chip" + (person.room ? "" : " meta-chip-empty")}><DoorOpen className="size-3.5" />{person.room || "No room number"}{person.roomName ? ` · ${person.roomName}` : ""}</span>
                       <span className={"meta-chip" + (held.length ? "" : " meta-chip-empty")}><MonitorSmartphone className="size-3.5" />{held.length} asset{held.length === 1 ? "" : "s"}</span>
                     </div>
                     {held.length > 0 && (
@@ -122,10 +127,11 @@ function PeoplePage() {
                         {held.length > 4 ? ` +${held.length - 4} more` : ""}
                       </p>
                     )}
+                    {inline === person.id && <InlinePersonEditor person={person} role={roles[person.id] || 'employee'} onDone={()=>setInline(null)} onRolesChanged={loadRoles}/>}
                     {(person.mobile || person.email) && <p className="text-sm text-muted-foreground">{[person.mobile, person.email].filter(Boolean).join(" · ")}</p>}
                     <div className="mt-auto flex flex-wrap gap-2 border-t pt-3">
-                      <Button size="sm" variant="outline" onClick={()=>setReset(person)}>Reset password</Button><Button size="sm" variant="outline" onClick={() => setEditing(person)}>
-                        Edit
+                      <Button size="sm" variant="outline" onClick={()=>setReset(person)}>Reset password</Button><Button size="sm" variant="outline" onClick={() => setInline(inline === person.id ? null : person.id)}>
+                        {inline === person.id ? 'Close edit' : 'Edit inline'}
                       </Button>
                       {person.status === "active" ? (
                         <Button size="sm" variant="ghost" onClick={() => setRetiring(person)}>
@@ -151,6 +157,12 @@ function PeoplePage() {
   );
 }
 
+const userFields = [['name','Name'],['personnelNo','Personnel number / login'],['sailPersonnelNo','SAIL personnel number'],['designation','Designation'],['section','Section'],['room','Room number'],['roomName','Room name'],['mobile','Mobile'],['email','Email'],['address','Address'],['officeIntercom','Office intercom'],['residenceIntercom','Residence intercom'],['officeBsnl','Office BSNL'],['residenceBsnl','Residence BSNL']] as const;
+function InlinePersonEditor({person,role,onDone,onRolesChanged}:{person:Person;role:string;onDone:()=>void;onRolesChanged:()=>Promise<void>}) {
+ const update=useRegister(s=>s.updatePerson);const user=useSession(s=>s.user)!;const [draft,setDraft]=useState<Partial<Person>>(person),[nextRole,setNextRole]=useState(role),[busy,setBusy]=useState(false);
+ return <div className="space-y-3 rounded-xl border bg-muted/30 p-3"><form className="space-y-3" onSubmit={async e=>{e.preventDefault();setBusy(true);try{const patch=Object.fromEntries(userFields.map(([key])=>[key,String(draft[key]||'').trim()]));await update(person.id,patch);toast.success('User details saved');onDone()}catch(e){toast.error((e as Error).message)}finally{setBusy(false)}}}><div className="grid gap-2 sm:grid-cols-2">{userFields.map(([key,label])=><label key={key} className="space-y-1 text-xs font-medium">{label}<Input aria-label={label+' for '+person.name} value={String(draft[key]||'')} required={key==='name'||key==='personnelNo'} onChange={e=>setDraft(v=>({...v,[key]:e.target.value}))}/></label>)}</div><div className="flex gap-2"><Button disabled={busy} size="sm" type="submit">Save details</Button><Button disabled={busy} size="sm" type="button" variant="ghost" onClick={onDone}>Cancel</Button></div></form><div className="space-y-2 border-t pt-3"><label className="block text-xs font-medium">Account role<select aria-label={'Role for '+person.name} value={nextRole} onChange={e=>setNextRole(e.target.value)} disabled={person.id===user.personId||person.status!=='active'} className="mt-1 h-10 w-full rounded-lg border bg-background px-3 text-sm"><option value="employee">User</option><option value="store">Storekeeper</option><option value="owner">Store owner</option><option value="admin">Administrator</option></select></label><p className="text-xs text-muted-foreground">Role changes sign this user out. A store owner can review asset approvals.</p><Button size="sm" variant="outline" disabled={busy||nextRole===role||person.id===user.personId} onClick={async()=>{setBusy(true);try{await api('/accounts/'+person.id+'/role',{role:nextRole});await onRolesChanged();await refreshRegister(true);toast.success('Role updated')}catch(e){toast.error((e as Error).message)}finally{setBusy(false)}}}>Save role</Button></div></div>;
+}
+
 function PersonDialog({
   person,
   open,
@@ -168,7 +180,7 @@ function PersonDialog({
   const [section, setSection] = useState("Projects");
   const [room,setRoom]=useState("");
   const [directory, setDirectory] = useState<Partial<Person>>({});
-  const contactFields = [['sailPersonnelNo','SAIL PL no.'],['mobile','Mobile no.'],['email','Email'],['address','Residential address'],['officeIntercom','I/C (O)'],['residenceIntercom','I/C (R)'],['officeBsnl','BSNL (O)'],['residenceBsnl','BSNL (R)']] as const;
+  const contactFields = [['roomName','Room name'],['sailPersonnelNo','SAIL PL no.'],['mobile','Mobile no.'],['email','Email'],['address','Residential address'],['officeIntercom','I/C (O)'],['residenceIntercom','I/C (R)'],['officeBsnl','BSNL (O)'],['residenceBsnl','BSNL (R)']] as const;
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>

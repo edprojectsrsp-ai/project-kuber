@@ -10,6 +10,7 @@ import { CatalogSelect, ItemIcon } from './catalog-controls';
 import { AssetRequestBadge } from './status-badge';
 import { Field } from './form-field';
 import { Button } from './ui/button';
+import { Input } from './ui/input';
 import { Card, CardContent } from './ui/card';
 import { Textarea } from './ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from './ui/dialog';
@@ -17,10 +18,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 export function AssetRequests() {
   const user = useSession(s => s.user)!;
   const register = useRegister();
-  const store = user.role !== 'employee';
+  const store = (user.role !== 'employee' && user.role !== 'owner');
   const incharge = user.role === 'admin' || register.settings.storeInchargeId === user.personId;
   const requests = register.assetRequests || [];
-  const people = register.assetRecipients || register.people.filter(p => p.status === 'active');
+  const people = register.assetRecipients || register.people.filter(p => p.status === 'active' && p.id !== 'p_admin');
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<AssetRequest | null>(null);
   const [assetId, setAssetId] = useState('');
@@ -79,24 +80,25 @@ export function AssetRequests() {
     </div>
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
       <DialogHeader><DialogTitle>{editing ? 'Prepare asset change' : 'Request asset change'}</DialogTitle>
-        <DialogDescription>Specify the asset, recipient and room. The allocation is updated when a separate in-charge approves.</DialogDescription></DialogHeader>
+        <DialogDescription>Specify the asset and recipient. Allocated assets follow the recipient’s room; a separate in-charge approves changes.</DialogDescription></DialogHeader>
       <div className="space-y-4">
         <Field label="Asset"><select aria-label="Asset for change" className="h-10 w-full rounded-lg border bg-background px-3" value={assetId} disabled={!!editing} onChange={event => {
           setAssetId(event.target.value); const asset = assets.find(a => a.id === event.target.value);
           setTo(asset?.holderId || 'store'); setRoom(asset?.location || '');
         }}><option value="">Select asset</option>{assets.map(asset => <option key={asset.id} value={asset.id}>{asset.kind} · {asset.assetNo} · {asset.model}</option>)}</select></Field>
-        <Field label="Request type"><CatalogSelect label="Request type" kind="assetRequestTypes" value={requestType} onChange={value => {setRequestType(value);if(value==='Return to store')setTo('store');}} allowCreate={store} disabled={!!editing}/></Field>
+        <Field label="Request type"><CatalogSelect label="Request type" kind="assetRequestTypes" value={requestType} onChange={value => {setRequestType(value);if(value==='Return to store'){setTo('store');setRoom('Store');}}} allowCreate={store} disabled={!!editing}/></Field>
         {editing && <p className="text-sm">Employee remarks · {editing.reason}</p>}
-        <Field label="Recipient"><select aria-label="Asset recipient" className="h-10 w-full rounded-lg border bg-background px-3" value={to} onChange={event => {setTo(event.target.value);setRoom(people.find(p => p.id === event.target.value)?.room || room);}}>
+        <Field label="Recipient"><select aria-label="Asset recipient" className="h-10 w-full rounded-lg border bg-background px-3" value={to} onChange={event => {setTo(event.target.value);setRoom(event.target.value==='store'?'Store':people.find(p => p.id === event.target.value)?.room || '');}}>
           <option value="store">Store (unassigned)</option>{people.map(person => <option key={person.id} value={person.id}>{person.name} · {person.personnelNo}</option>)}
         </select></Field>
-        <Field label="Room no."><CatalogSelect label="Room no." kind="rooms" value={room} onChange={setRoom} allowCreate={store}/></Field>
+        <Field label={to==='store' ? 'Store location' : 'Room · follows recipient'}>{to==='store' ? <CatalogSelect label="Room no." kind="rooms" value={room} onChange={setRoom} allowCreate={store}/> : <Input aria-label="Room follows recipient" disabled value={room || 'Room not set'}/>}</Field>
+        {requestType==='Room change' && <p className="text-sm text-muted-foreground">Ask an administrator to update the person’s room; all of their allocated assets follow it.</p>}
         {store && requestType === 'Change of asset' && <Field label="Replacement asset"><select aria-label="Replacement asset" className="h-10 w-full rounded-lg border bg-background px-3" value={replacementId} onChange={event => setReplacementId(event.target.value)}>
           <option value="">Select available replacement</option>{assets.filter(a => !a.holderId && a.kind === selectedAsset?.kind && a.id !== selectedAsset?.id).map(a => <option key={a.id} value={a.id}>{a.assetNo} · {a.make} · {a.model}</option>)}
         </select></Field>}
         <Field label={editing ? 'Store remarks' : 'Remarks / reason'}><Textarea aria-label="Asset change remarks" value={remarks} onChange={event => setRemarks(event.target.value)}/></Field>
       </div>
-      <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Close</Button><Button disabled={busy || !assetId || !room || (!editing && !remarks.trim()) || (store && requestType === 'Change of asset' && !replacementId)} onClick={() => perform(async () => {
+      <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Close</Button><Button disabled={busy || !assetId || (to==='store' && !room) || requestType==='Room change' || (!editing && !remarks.trim()) || (store && requestType === 'Change of asset' && !replacementId)} onClick={() => perform(async () => {
         if(editing) await register.prepareAssetRequest(editing.id,{toHolderId:to==='store'?null:to,room,storeNote:remarks,replacementId});
         else {const id=await register.requestAssetChange({assetId,toHolderId:to==='store'?null:to,room,requestType,reason:remarks});if(store&&requestType==='Change of asset')await register.prepareAssetRequest(id,{toHolderId:to==='store'?null:to,room,storeNote:'',replacementId});}
       }, editing || store ? 'Submitted for in-charge approval' : 'Request sent to store')}>{editing || store ? <><Send /> Submit for approval</> : <><Send /> Send to store</>}</Button></DialogFooter>

@@ -27,11 +27,14 @@ export interface Person {
   designation: string;
   section: string;
   room?: string;
+  roomName?: string;
   status: PersonStatus;
 }
 
+export interface FormField {id:string; entity:"asset"|"inventory"; kind:string; label:string; type:"text"|"number"|"date"; required:boolean; enabled:boolean}
 export interface Asset {
   id: string;
+  customFields?: Record<string,string>;
   assetNo: string;
   kind: string;
   make: string;
@@ -64,6 +67,7 @@ export interface AssetEvent {
 }
 
 export interface InventoryItem {
+  customFields?: Record<string,string>;
   id: string;
   name: string;
   category: string;
@@ -116,6 +120,8 @@ export interface Settings {
   officeName: string;
   storekeeper: string;
   storeInchargeId?: string;
+  assetApprovalRequired?: boolean;
+  stockCorrectionApprovalRequired?: boolean;
 }
 
 export interface AssetRequest {
@@ -142,12 +148,17 @@ export interface AssetRequest {
   resolutionNote?: string;
 }
 
+export interface StockCorrection { id:string; itemId:string; itemName:string; make:string; unit:string; fromQty:number; targetQty:number; reason:string; requestedBy:string; requestedByName:string; requestedAt:string; status:'pending'|'approved'|'rejected'; }
+
 export interface RegisterData {
+  formFields?: FormField[];
+  builtinFields?: {entity:'asset'|'inventory';kind:string;key:string;visible:boolean}[];
   people: Person[];
   assets: Asset[];
   events: AssetEvent[];
   items: InventoryItem[];
   archivedItems?: InventoryItem[];
+  stockCorrections?: StockCorrection[];
   assetRequests?: AssetRequest[];
   assetRecipients?: Pick<Person, 'id' | 'name' | 'personnelNo' | 'room'>[];
   moves: StockMove[];

@@ -8,7 +8,7 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sampleRegister } from '../src/lib/store/seed.ts';
-import { applyAction, visibleData, fail, normalizeRooms } from './domain.mjs';
+import { applyAction, visibleData, fail, migratePersonRoomsV2 } from './domain.mjs';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const dbPath = process.env.DB_FILE || path.join(root, 'data', 'kuber.db');
 mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -19,7 +19,7 @@ const check = passwordMatches;
 const DUMMY_HASH = hash('kuber-equalize');
 const sessionHash = t => createHash('sha256').update(t).digest('hex');
 // Password changes are optional; preserve every existing password hash.
-(await db.prepare('UPDATE accounts SET must_change=0 WHERE must_change!=0').run());
+
 if (!(await db.prepare('SELECT id FROM register').get())) {
     await db.transaction(async () => {
         if(await db.prepare('SELECT id FROM register').get()) return;
@@ -40,10 +40,10 @@ if (!(await db.prepare('SELECT id FROM register').get())) {
         d.slipSeq = 0;
     }
     (await db.prepare('INSERT INTO register VALUES(1,1,?)').run(JSON.stringify(d)));
-    const initial = process.env.KUBER_INITIAL_PASSWORD || 'Kuber@2026';
+    const initial = process.env.KUBER_INITIAL_PASSWORD;
     for (const p of d.people)
-        (await db.prepare('INSERT INTO accounts VALUES(?,?,?,0)').run(p.id, p.id === 'p5' ? 'store' : 'employee', hash(initial)));
-    console.log((process.env.KUBER_DEMO === 'false' ? `Empty register created. Storekeeper: ${d.people[0].personnelNo}.` : 'Demo register created. Storekeeper: 103900; employee: 104821.') + ' Initial password: ' + (process.env.KUBER_INITIAL_PASSWORD ? 'set through environment' : 'Kuber@2026') + '. Password changes are optional from Profile & settings.');
+        (await db.prepare('INSERT INTO accounts VALUES(?,?,?,0)').run(p.id, p.id === 'p5' ? 'store' : 'employee', hash(initial || (['admin','administrator','storekeeper'].includes(p.personnelNo.toLowerCase()) ? '111111' : p.personnelNo))));
+    console.log((process.env.KUBER_DEMO === 'false' ? `Empty register created. Storekeeper: ${d.people[0].personnelNo}.` : 'Demo register created. Storekeeper: 103900; employee: 104821.') + ' Initial passwords: ' + (process.env.KUBER_INITIAL_PASSWORD ? 'set through environment' : 'personnel number; administrator uses 111111') + '. Password changes are optional from Profile & settings.');
     })();
 }
 const read = async () => { const row = (await db.prepare('SELECT * FROM register WHERE id=1').get()); return { revision: row.revision, data: JSON.parse(row.data) }; };
@@ -55,20 +55,19 @@ if (!(await db.prepare("SELECT person_id FROM accounts WHERE role='admin'").get(
         if (current.data.people.some(p => p.personnelNo === no))
             no = 'administrator';
         current.data.people.push({ id: 'p_admin', personnelNo: no, name: 'Administrator', designation: 'Administrator', section: 'Administration', status: 'active' });
-        (await db.prepare('INSERT INTO accounts VALUES(?,?,?,0)').run('p_admin', 'admin', hash(process.env.KUBER_INITIAL_PASSWORD || 'Kuber@2026')));
+        (await db.prepare('INSERT INTO accounts VALUES(?,?,?,0)').run('p_admin', 'admin', hash(process.env.KUBER_INITIAL_PASSWORD || '111111')));
         (await db.prepare('UPDATE register SET revision=?,data=? WHERE id=1').run(current.revision + 1, JSON.stringify(current.data)));
     })());
-if ((await read()).data.roomModelVersion !== 1) {
-    const current = (await read()), destination = path.join(path.dirname(dbPath), 'backups', `before-person-rooms-${Date.now()}.db`);
+if (((await read()).data.roomModelVersion || 0) < 2) {
+    const destination = path.join(path.dirname(dbPath), 'backups', `before-holder-room-alignment-${Date.now()}.db`);
     mkdirSync(path.dirname(destination), { recursive: true });
     await db.backup(destination);
-    const previous = new Map(current.data.assets.map(a => [a.id, a.location]));
-    normalizeRooms(current.data);
-    for (const a of current.data.assets)
-        if (a.holderId && previous.get(a.id) !== a.location)
-            current.data.events.unshift({ id: 'room-migration-' + a.id, assetId: a.id, at: new Date().toISOString(), type: 'updated', fromHolderId: a.holderId, toHolderId: a.holderId, note: `Person room migration: ${previous.get(a.id) || 'not set'} → ${a.location || 'not set'}`, by: 'System' });
-    (await db.prepare('UPDATE register SET revision=?,data=? WHERE id=1').run(current.revision + 1, JSON.stringify(current.data)));
-    console.log('Person rooms migrated; original database backed up.');
+    await db.transaction(async () => {
+        const current = await read();
+        if (migratePersonRoomsV2(current.data))
+            await db.prepare('UPDATE register SET revision=?,data=? WHERE id=1').run(current.revision + 1, JSON.stringify(current.data));
+    })();
+    console.log('Allocated asset rooms aligned with their holders; original database backed up.');
 }
 if ((await read()).data.consumableCatalogueVersion !== 1) {
     const destination = path.join(path.dirname(dbPath), 'backups', `before-consumable-catalogue-${Date.now()}.db`);
@@ -100,7 +99,7 @@ catch (e) {
     if (!e.status)
         console.error(e);
 } };
-const pub = (p, a) => ({ personId: p.id, name: p.name, personnelNo: p.personnelNo, role: a.role, mustChange: false });
+const pub = (p, a) => ({ personId: p.id, name: p.name, personnelNo: p.personnelNo, role: a.role, mustChange: Boolean(a.must_change) });
 const attempts = new Map();
 const helpAttempts = new Map();
 app.get('/api/health', wrap(async (req,res) => {await db.prepare('SELECT 1 AS healthy').get();res.json({ok:true,database:db.engine});}));
@@ -110,7 +109,7 @@ app.post('/api/password-help', wrap(async (req, res) => {
     if (noted.blocked)
         fail('Too many requests. Please try again later.', 429);
     noted.attempt.count++;
-    const no = String(req.body.personnelNo || '').trim(), p = (await read()).data.people.find(p => p.personnelNo === no && p.status === 'active'), a = p && (await db.prepare('SELECT * FROM accounts WHERE person_id=?').get(p.id));
+    const no = String(req.body.personnelNo || '').trim(), data = (await read()).data, p = data.people.find(p => (p.personnelNo === no || (no.toLowerCase() === 'edprojects' && data.settings.edprojectsAdminPersonId === p.id)) && p.status === 'active'), a = p && (await db.prepare('SELECT * FROM accounts WHERE person_id=?').get(p.id));
     if (a && (req.body.portal === undefined || a.role === req.body.portal) && !(await db.prepare("SELECT id FROM password_help WHERE person_id=? AND status='pending'").get(p.id)))
         (await db.prepare('INSERT INTO password_help(person_id,requested_at) VALUES(?,?)').run(p.id, new Date().toISOString()));
     res.json({ message: 'If this account exists, a password-reset request is now available to the administrator. Contact your administrator to receive a temporary password.' });
@@ -120,7 +119,7 @@ app.post('/api/login', wrap(async (req, res) => {
     const noted = noteAttempt(attempts, key, Date.now(), 15 * 60e3, 8);
     if (noted.blocked)
         fail('Too many attempts. Try again in 15 minutes.', 429);
-    const { data } = (await read()), p = data.people.find(p => p.personnelNo === no && p.status === 'active'), a = p && (await db.prepare('SELECT * FROM accounts WHERE person_id=?').get(p.id));
+    const { data } = (await read()), p = data.people.find(p => (p.personnelNo === no || (no.toLowerCase() === 'edprojects' && data.settings.edprojectsAdminPersonId === p.id)) && p.status === 'active'), a = p && (await db.prepare('SELECT * FROM accounts WHERE person_id=?').get(p.id));
     const presented = req.body.password || '';
     const matches = check(presented, a ? a.hash : DUMMY_HASH);
     if (!a || !matches) {
@@ -133,7 +132,7 @@ app.post('/api/login', wrap(async (req, res) => {
     if (portal !== undefined) {
         if (!['store', 'employee', 'admin'].includes(portal))
             fail('Choose a valid sign-in role.');
-        if (portal !== a.role)
+        if (portal !== a.role && !(a.role === 'owner' && portal === 'employee'))
             fail(`Use the ${a.role === 'store' ? 'Storekeeper' : a.role === 'admin' ? 'Administrator' : 'User'} sign-in for this account.`, 403);
     }
     const token = randomBytes(32).toString('hex');
@@ -150,6 +149,7 @@ app.use('/api', async (req, res, next) => { try {
     if (!a)
         fail('Account inactive.', 401);
     req.user = pub(p, a);
+    if (a.must_change && !['/me','/password','/logout'].includes(req.path)) fail('Change your password before continuing.',403);
     req.tokenHash = sessionHash(token);
     next();
 }
@@ -179,10 +179,8 @@ app.post('/api/password-help/:id/resolve', wrap(async (req, res) => {
         fail('This request is no longer pending.', 404);
     if (help.person_id === req.user.personId)
         fail('Use Change password for your own account.');
-    const password = req.body.password;
-    if (typeof password !== 'string' || password.length < 10 || password.length > 128)
-        fail('Enter a temporary password of 10–128 characters.');
-    (await db.transaction(async () => { (await db.prepare('UPDATE accounts SET hash=?,must_change=0 WHERE person_id=?').run(hash(password), help.person_id)); (await db.prepare('DELETE FROM sessions WHERE person_id=?').run(help.person_id)); (await db.prepare("UPDATE password_help SET status='resolved',resolved_at=?,resolved_by=? WHERE id=?").run(new Date().toISOString(), req.user.personId, help.id)); (await db.prepare('INSERT INTO activity(at,person_id,action) VALUES(?,?,?)').run(new Date().toISOString(), req.user.personId, 'password-reset')); })());
+    const password = '111111';
+    (await db.transaction(async () => { (await db.prepare('UPDATE accounts SET hash=?,must_change=1 WHERE person_id=?').run(hash(password), help.person_id)); (await db.prepare('DELETE FROM sessions WHERE person_id=?').run(help.person_id)); (await db.prepare("UPDATE password_help SET status='resolved',resolved_at=?,resolved_by=? WHERE id=?").run(new Date().toISOString(), req.user.personId, help.id)); (await db.prepare('INSERT INTO activity(at,person_id,action) VALUES(?,?,?)').run(new Date().toISOString(), req.user.personId, 'password-reset')); })());
     res.json({ ok: true });
 }));
 app.post('/api/accounts/:id/reset', wrap(async (req, res) => {
@@ -193,14 +191,14 @@ app.post('/api/accounts/:id/reset', wrap(async (req, res) => {
         fail('Person not found.', 404);
     if (p.id === req.user.personId)
         fail('Use Change password for your own account.');
-    const password = req.body.useDefault === true ? p.personnelNo : req.body.password;
-    if (typeof password !== 'string' || password.length > (128) || password.length < (req.body.useDefault === true ? 1 : 10))
-        fail('Enter a password of 10–128 characters, or reset to personnel number.');
+    const password = '111111';
     if (!(await db.prepare('SELECT person_id FROM accounts WHERE person_id=?').get(p.id)))
         fail('Account not found.', 404);
-    (await db.transaction(async () => { (await db.prepare('UPDATE accounts SET hash=?,must_change=0 WHERE person_id=?').run(hash(password), p.id)); (await db.prepare('DELETE FROM sessions WHERE person_id=?').run(p.id)); (await db.prepare("UPDATE password_help SET status='resolved',resolved_at=?,resolved_by=? WHERE person_id=? AND status='pending'").run(new Date().toISOString(), req.user.personId, p.id)); (await db.prepare('INSERT INTO activity(at,person_id,action) VALUES(?,?,?)').run(new Date().toISOString(), req.user.personId, 'password-reset:' + p.id)); })());
+    (await db.transaction(async () => { (await db.prepare('UPDATE accounts SET hash=?,must_change=1 WHERE person_id=?').run(hash(password), p.id)); (await db.prepare('DELETE FROM sessions WHERE person_id=?').run(p.id)); (await db.prepare("UPDATE password_help SET status='resolved',resolved_at=?,resolved_by=? WHERE person_id=? AND status='pending'").run(new Date().toISOString(), req.user.personId, p.id)); (await db.prepare('INSERT INTO activity(at,person_id,action) VALUES(?,?,?)').run(new Date().toISOString(), req.user.personId, 'password-reset:' + p.id)); })());
     res.json({ ok: true });
 }));
+app.get('/api/account-roles', wrap(async (req,res)=>{if(req.user.role!=='admin')fail('Administrator access required.',403);res.json(await db.prepare('SELECT person_id,role FROM accounts').all());}));
+app.post('/api/accounts/:id/role', wrap(async (req,res)=>{if(req.user.role!=='admin')fail('Administrator access required.',403);const role=req.body.role;if(!['employee','store','owner','admin'].includes(role))fail('Choose a valid role.');if(req.params.id===req.user.personId)fail('Ask another administrator to change your role.',403);await db.transaction(async()=>{const current=await read();const p=current.data.people.find(p=>p.id===req.params.id&&p.status==='active');if(!p)fail('Active person not found.',404);if(p.id==='p_admin'&&role!=='admin')fail('The Administrator account must remain an administrator.');const account=await db.prepare('SELECT role FROM accounts WHERE person_id=?').get(p.id);if(!account)fail('Account not found.',404);if(account.role==='admin'&&role!=='admin'){const n=await db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE role='admin'").get();if(Number(n.n)<=1)fail('At least one administrator is required.');}if(role==='owner'){const previous=current.data.settings.storeInchargeId;if(previous&&previous!==p.id){const other=await db.prepare('SELECT role FROM accounts WHERE person_id=?').get(previous);if(other?.role==='owner')fail('Change the current store owner to another role first.');}current.data.settings.storeInchargeId=p.id;}else if(account.role==='owner'&&current.data.settings.storeInchargeId===p.id)current.data.settings.storeInchargeId='';await db.prepare('UPDATE accounts SET role=? WHERE person_id=?').run(role,p.id);await db.prepare('DELETE FROM sessions WHERE person_id=?').run(p.id);await db.prepare('UPDATE register SET revision=?,data=? WHERE id=1').run(current.revision+1,JSON.stringify(current.data));await db.prepare('INSERT INTO activity(at,person_id,action) VALUES(?,?,?)').run(new Date().toISOString(),req.user.personId,'role-change:'+p.id+':'+role);})();res.json({ok:true});}));
 app.get('/api/register', async (req, res) => { const { revision, data } = (await read()); res.json({ revision, data: visibleData(data, req.user) }); });
 app.post('/api/action', wrap(async (req, res) => {
     const { action, args, revision } = req.body;

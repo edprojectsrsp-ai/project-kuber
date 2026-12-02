@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AssetsRouteImport } from './routes/assets'
+import { Route as FormBuilderRouteImport } from './routes/form-builder'
 import { Route as PeopleRouteImport } from './routes/people'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SlipsRouteImport } from './routes/slips'
@@ -26,6 +27,11 @@ const IndexRoute = IndexRouteImport.update({
 const AssetsRoute = AssetsRouteImport.update({
   id: '/assets',
   path: '/assets',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FormBuilderRoute = FormBuilderRouteImport.update({
+  id: '/form-builder',
+  path: '/form-builder',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PeopleRoute = PeopleRouteImport.update({
@@ -62,6 +68,7 @@ const SlipsSlipIdRoute = SlipsSlipIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/assets': typeof AssetsRoute
+  '/form-builder': typeof FormBuilderRoute
   '/people': typeof PeopleRoute
   '/settings': typeof SettingsRoute
   '/slips': typeof SlipsRouteWithChildren
@@ -72,6 +79,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/assets': typeof AssetsRoute
+  '/form-builder': typeof FormBuilderRoute
   '/people': typeof PeopleRoute
   '/settings': typeof SettingsRoute
   '/stock': typeof StockRoute
@@ -82,6 +90,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/assets': typeof AssetsRoute
+  '/form-builder': typeof FormBuilderRoute
   '/people': typeof PeopleRoute
   '/settings': typeof SettingsRoute
   '/slips': typeof SlipsRouteWithChildren
@@ -94,6 +103,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/assets'
+    | '/form-builder'
     | '/people'
     | '/settings'
     | '/slips'
@@ -104,6 +114,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/assets'
+    | '/form-builder'
     | '/people'
     | '/settings'
     | '/stock'
@@ -113,6 +124,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/assets'
+    | '/form-builder'
     | '/people'
     | '/settings'
     | '/slips'
@@ -124,6 +136,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AssetsRoute: typeof AssetsRoute
+  FormBuilderRoute: typeof FormBuilderRoute
   PeopleRoute: typeof PeopleRoute
   SettingsRoute: typeof SettingsRoute
   SlipsRoute: typeof SlipsRouteWithChildren
@@ -144,6 +157,13 @@ declare module '@tanstack/react-router' {
       path: '/assets'
       fullPath: '/assets'
       preLoaderRoute: typeof AssetsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/form-builder': {
+      id: '/form-builder'
+      path: '/form-builder'
+      fullPath: '/form-builder'
+      preLoaderRoute: typeof FormBuilderRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/people': {
@@ -206,6 +226,7 @@ const SlipsRouteWithChildren = SlipsRoute._addFileChildren(SlipsRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AssetsRoute: AssetsRoute,
+  FormBuilderRoute: FormBuilderRoute,
   PeopleRoute: PeopleRoute,
   SettingsRoute: SettingsRoute,
   SlipsRoute: SlipsRouteWithChildren,

@@ -25,7 +25,7 @@ function Dashboard() {
   const user = useSession((s) => s.user)!;
   const { slips, items, assets, people, settings, archivedItems } = useRegister();
   const historyItems = [...items, ...(archivedItems || [])];
-  const staff = user.role !== "employee";
+  const staff = (user.role !== 'employee' && user.role !== 'owner');
   const open = slips.filter((s) =>
       ["open", "approved"].includes(s.status),
     ).length,

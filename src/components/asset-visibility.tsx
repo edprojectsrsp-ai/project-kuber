@@ -5,9 +5,10 @@ import { Button } from "@/components/ui/button";
 import { personName } from "@/lib/store/use-register";
 import type { Asset, AssetRequest, Person } from "@/lib/store/types";
 
-export type AssetLayout = "list" | "people" | "rooms";
+export type AssetLayout = "workspace" | "list" | "people" | "rooms";
 
 const LAYOUTS: { id: AssetLayout; label: string; icon: typeof LayoutList }[] = [
+  { id: "workspace", label: "Allocation workspace", icon: Users },
   { id: "list", label: "Asset list", icon: LayoutList },
   { id: "rooms", label: "By room", icon: DoorOpen },
   { id: "people", label: "By employee", icon: Users },
@@ -90,7 +91,7 @@ export function AssetBoards({
   const byId = new Map(people.map((person) => [person.id, person]));
   const held = new Set(assets.map((asset) => asset.holderId).filter((id): id is string => !!id));
   const idle = broad
-    ? people.filter((person) => person.status === "active" && !held.has(person.id)).sort((a, b) => a.name.localeCompare(b.name))
+    ? people.filter((person) => person.status === "active" && person.id !== "p_admin" && !held.has(person.id)).sort((a, b) => a.name.localeCompare(b.name))
     : [];
   const usedRooms = new Set(assets.map((asset) => roomLabel(asset.location).toLowerCase()));
   const emptyRooms = broad

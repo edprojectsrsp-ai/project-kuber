@@ -1,3 +1,5 @@
+import { CustomFields, CustomFieldSummary, useBuiltinVisibility } from '@/components/form-builder';
+import { AssetWorkspace } from '@/components/asset-workspace';
 import { isActiveAsset } from '@/lib/store/asset-status';
 import { AssetLifecycleDialog } from '@/components/asset-lifecycle-dialog';
 import { AssetRequests } from '@/components/asset-requests';
@@ -33,12 +35,12 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { personName, useRegister } from "@/lib/store/use-register";
-import { ASSET_KINDS, type Asset } from "@/lib/store/types";
+import { ASSET_KINDS, type Asset, type Person } from "@/lib/store/types";
 
 export const Route = createFileRoute("/assets")({
   validateSearch: (s: Record<string, unknown>): { view?: string; layout?: AssetLayout } => ({
     view: ["store", "unallocated", "deactivated", "audit"].includes(String(s.view)) ? String(s.view) : undefined,
-    layout: s.layout === "rooms" || s.layout === "people" ? s.layout : undefined,
+    layout: s.layout === "list" || s.layout === "workspace" || s.layout === "rooms" || s.layout === "people" ? s.layout : undefined,
   }),
   component: AssetsPage,
 });
@@ -49,15 +51,16 @@ function AssetsPage() {
   const assets = useRegister((s) => s.assets);
   const kinds=useRegister(s=>s.catalogs?.assetKinds||[...ASSET_KINDS]);
   const people = useRegister((s) => s.people);
-  const {view, layout = "list"}=Route.useSearch();
+  const {view, layout = "workspace"}=Route.useSearch();
   const navigate=Route.useNavigate();
-  const setLayout = (next: AssetLayout) => void navigate({ search: previous => ({ ...previous, layout: next === "list" ? undefined : next }) });
+  const setLayout = (next: AssetLayout) => void navigate({ search: previous => ({ ...previous, layout: next }) });
   useEffect(()=>{setHolder("all");setRoom("all");setMode(view==="store"||view==="unallocated"?"unallocated":view==="deactivated"?"deactivated":view==="audit"?"audit":"register");},[view]);
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("all");
   const [holder, setHolder] = useState("all");
   const [room, setRoom] = useState("all");
   const [mode, setMode] = useState<AssetView>("register");
+  const [newPerson, setNewPerson] = useState<Person | null>(null);
   const [editing, setEditing] = useState<Asset | null | "new">(null);
   const [transfer, setTransfer] = useState<Asset | null>(null);
   const [swapA, setSwapA] = useState<string>("");
@@ -106,9 +109,9 @@ function AssetsPage() {
   const broad = !q.trim() && kind === "all" && holder === "all" && room === "all";
 
   const user=useSession(s=>s.user)!;
-  if(user.role === "employee")return <div className="space-y-6"><MyAssets/><AssetRequests/></div>;
+  if((user.role === 'employee' || user.role === 'owner'))return <div className="space-y-6"><MyAssets/><AssetRequests/></div>;
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className={"mx-auto space-y-6 " + (layout === "workspace" ? "max-w-[1600px]" : "max-w-6xl")}>
       <PageHeader
         eyebrow="Register"
         title="Assets"
@@ -119,7 +122,7 @@ function AssetsPage() {
               <ArrowLeftRight className="size-4" />
               Swap two
             </Button>}
-            <Button onClick={() => setEditing("new")}>
+            <Button onClick={() => { setNewPerson(null); setEditing("new"); }}>
               <Plus className="size-4" />
               Add asset
             </Button>
@@ -137,7 +140,7 @@ function AssetsPage() {
           </TabsList>
         </Tabs>
         {mode === "register" ? <AssetLayoutSwitch value={layout} onChange={setLayout} /> : null}
-        <div className={mode === "audit" ? "hidden" : "flex flex-wrap gap-2 sm:gap-3"}>
+        <div className={mode === "audit" || board === "workspace" ? "hidden" : "flex flex-wrap gap-2 sm:gap-3"}>
           <SearchField
             value={q}
             onChange={setQ}
@@ -163,7 +166,7 @@ function AssetsPage() {
               <SelectItem value="all">Everyone</SelectItem>
               <SelectItem value="store">Unassigned</SelectItem>
               {people
-                .filter((p) => p.status === "active")
+                .filter((p) => p.status === "active" && p.id !== "p_admin")
                 .map((p) => (
                   <SelectItem key={p.id} value={p.id}>
                     {p.name}
@@ -172,7 +175,7 @@ function AssetsPage() {
             </SelectContent>
           </Select>}
         </div>
-        {mode !== "audit" && (
+        {mode !== "audit" && board !== "workspace" && (
           <div role="tablist" aria-label="Asset type" className="chip-row">
             <button role="tab" aria-selected={kind === "all"} onClick={() => setKind("all")} className={"filter-chip" + (kind === "all" ? " filter-chip-active" : "")}>
               All types<span className="filter-chip-count">{scoped.length}</span>
@@ -185,7 +188,7 @@ function AssetsPage() {
             ))}
           </div>
         )}
-        {mode !== "audit" && (
+        {mode !== "audit" && board !== "workspace" && (
           <p className="text-xs text-muted-foreground">
             {filtered.length} of {inMode} assets
             {!(broad && kind === "all") && <button className="ml-2 font-medium text-primary hover:underline" onClick={clearFilters}>Clear filters</button>}
@@ -193,16 +196,18 @@ function AssetsPage() {
         )}
       </div>
 
-      {mode === "register" && visible.some(isActiveAsset) && <AssetOverview assets={visible.filter(isActiveAsset)} />}
+      {mode === "register" && board !== "workspace" && visible.some(isActiveAsset) && <AssetOverview assets={visible.filter(isActiveAsset)} />}
       {mode === "audit" ? (
         <AuditBoard />
+      ) : board === "workspace" ? (
+        <AssetWorkspace onOpen={setDetail} onAdd={person => { setNewPerson(person || null); setEditing("new"); }} />
       ) : visible.length === 0 ? (
         <EmptyState
           icon={MonitorSmartphone}
           title={mode==="deactivated"?"No deactivated assets match":mode==="unallocated"?"No unallocated assets match":"No assets match"}
           hint={board !== "list" && filtered.length > 0 ? "These matches are deactivated. Open the Deactivated tab to see them." : mode==="deactivated"?"Deactivated assets remain here with their history.":"Add assets using their ASR and identification details."}
           action={
-            <Button onClick={() => setEditing("new")}>
+            <Button onClick={() => { setNewPerson(null); setEditing("new"); }}>
               <Plus className="size-4" />
               Add asset
             </Button>
@@ -266,7 +271,7 @@ function AssetsPage() {
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-1">
                         {isActiveAsset(asset) && <Button size="sm" variant="outline" className="whitespace-nowrap" onClick={() => setTransfer(asset)}><ArrowLeftRight /> {asset.holderId ? "Change allocation" : "Allocate"}</Button>}
-                        {asset.status === 'deactivated' && <Button size="sm" variant="outline" onClick={() => setLifecycle(asset)}><RotateCcw /> Reactivate</Button>}
+                        {asset.status === 'deactivated' && user.role === 'admin' && <Button size="sm" variant="outline" onClick={() => setLifecycle(asset)}><RotateCcw /> Reactivate</Button>}
                         {isActiveAsset(asset) && asset.status !== 'condemned' && <Button size="sm" variant="ghost" className="size-9 p-0 text-muted-foreground hover:text-destructive" title="Deactivate" aria-label={"Deactivate " + asset.assetNo} onClick={() => setLifecycle(asset)}><Power /></Button>}
                         <Button size="sm" variant="ghost" className="size-9 p-0" title="Edit" aria-label={"Edit " + asset.assetNo} onClick={() => setEditing(asset)}>
                           <Pencil />
@@ -298,7 +303,7 @@ function AssetsPage() {
                     </p>
                     <div className="flex gap-2">
                       {isActiveAsset(asset) && <Button size="sm" className="flex-1" variant="outline" onClick={() => setTransfer(asset)}><ArrowLeftRight /> {asset.holderId ? "Change allocation" : "Allocate"}</Button>}
-                      {asset.status !== 'condemned' && <Button size="sm" variant="outline" onClick={() => setLifecycle(asset)}>{asset.status === 'deactivated' ? <><RotateCcw /> Reactivate</> : <><Power /> Deactivate</>}</Button>}
+                      {asset.status !== 'condemned' && (asset.status !== 'deactivated' || user.role === 'admin') && <Button size="sm" variant="outline" onClick={() => setLifecycle(asset)}>{asset.status === 'deactivated' ? <><RotateCcw /> Reactivate</> : <><Power /> Deactivate</>}</Button>}
                       <Button size="sm" variant="ghost" onClick={() => setEditing(asset)}>
                         <Pencil /> Edit
                       </Button>
@@ -314,6 +319,7 @@ function AssetsPage() {
       <AssetRequests/>
       {lifecycle && <AssetLifecycleDialog key={lifecycle.id+':'+lifecycle.status} asset={lifecycle} onClose={()=>setLifecycle(null)}/>}
       <AssetDialog
+        initialPerson={editing === "new" ? newPerson : null}
         asset={editing === "new" ? null : editing}
         open={editing !== null}
         onClose={() => setEditing(null)}
@@ -347,18 +353,22 @@ function AssetsPage() {
 }
 
 function AssetDialog({
+  initialPerson,
   asset,
   open,
   onClose,
 }: {
+  initialPerson?: Person | null;
   asset: Asset | null;
   open: boolean;
   onClose: () => void;
 }) {
   const people = useRegister((s) => s.people);
+  const useMakes = useRegister(s => s.assets);
   const addAsset = useRegister((s) => s.addAsset);
   const updateAsset = useRegister((s) => s.updateAsset);
-  const activePeople = people.filter((p) => p.status === "active");
+  const activePeople = people.filter((p) => p.status === "active" && p.id !== "p_admin");
+  const [customFields, setCustomFields] = useState<Record<string,string>>({});
   const [assetNo, setAssetNo] = useState("");
   const [kind, setKind] = useState<string>(ASSET_KINDS[0]);
   const [make, setMake] = useState("");
@@ -377,20 +387,22 @@ function AssetDialog({
   const user = useSession(s=>s.user)!;
   const canAllocate = !asset || (user.role === 'admin' && isActiveAsset(asset));
   const isAc = /air.?condition|^ac$/i.test(kind);
-  const isFurniture = !/CPU|Monitor|Laptop|Printer|UPS|Scanner|Projector|Network switch/i.test(kind) && !isAc;
+  const isFurniture = /^(chair|sofa|table|cupboard|desk|cabinet)$/i.test(kind.trim());
+  const show = useBuiltinVisibility('asset', kind);
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent
         className="max-w-xl max-h-[90vh] overflow-y-auto"
         onOpenAutoFocus={() => {
+          setCustomFields(asset?.customFields ?? {});
           setAssetNo(asset?.assetNo ?? "");
           setKind(asset?.kind ?? ASSET_KINDS[0]);
           setMake(asset?.make ?? "");
           setModel(asset?.model ?? "");
           setSerialNo(asset?.serialNo ?? "");
-          setHolderId(asset?.holderId ?? "store");
-          setLocation(asset?.location ?? "");
+          setHolderId(asset?.holderId ?? initialPerson?.id ?? "store");
+          setLocation(asset?.location ?? (initialPerson ? initialPerson.room || "" : "Store"));
           setNotes(asset?.notes ?? "");
           setAsr(asset?.asr ?? "");
           setInstalledOn(asset?.installedOn ?? "");
@@ -403,32 +415,32 @@ function AssetDialog({
         <DialogHeader>
           <DialogTitle>{asset ? "Edit asset" : "Add asset"}</DialogTitle>
           <DialogDescription>
-            Enter the asset identification and room. Use an asset change request for transfers and room changes.
+            Enter the asset identification. An allocated asset follows its holder’s room.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="ASR"><CatalogSelect label="ASR" kind="asrs" value={asr} onChange={setAsr}/></Field>
+          {show('asr') && <Field label="ASR"><CatalogSelect label="ASR" kind="asrs" value={asr} onChange={setAsr}/></Field>}
           <Field label="ID"><CatalogSelect label="Asset ID" kind="assetIds" value={assetNo} onChange={setAssetNo}/></Field>
           <Field label="Kind">
-            <CatalogSelect label="Asset type" kind="assetKinds" value={kind} onChange={setKind}/>
+            <CatalogSelect label="Asset type" kind="assetKinds" value={kind} onChange={v=>{setKind(v);if(!asset)setMake("");}}/>
           </Field>
-          <Field label="Make" htmlFor="as-make">
-            <CatalogSelect label="Make" kind="makes" value={make} onChange={setMake}/>
-          </Field>
-          <Field label="Description / name" htmlFor="as-model">
+          {show('make') && <Field label="Make" htmlFor="as-make">
+            <input list="asset-kind-makes" aria-label="Make" className="h-10 w-full rounded-lg border bg-background px-3" value={make} onChange={e=>setMake(e.target.value)} placeholder="Select or enter make"/><datalist id="asset-kind-makes">{[...new Set(useMakes.filter(a=>a.kind.toLowerCase()===kind.toLowerCase()).map(a=>a.make).filter(Boolean))].map(m=><option key={m} value={m}/>)}</datalist>
+          </Field>}
+          {show('model') && <Field label="Description / name" htmlFor="as-model">
             <Input id="as-model" value={model} onChange={(e) => setModel(e.target.value)} />
-          </Field>
-          <Field label="Serial no."><CatalogSelect label="Serial no." kind="serials" value={serialNo} onChange={setSerialNo}/></Field>
-          <Field label="Installation date" htmlFor="as-installed">
+          </Field>}
+          {show('serialNo') && <Field label="Serial no."><CatalogSelect label="Serial no." kind="serials" value={serialNo} onChange={setSerialNo}/></Field>}
+          {show('installedOn') && <Field label="Installation date" htmlFor="as-installed">
             <Input id="as-installed" type="date" value={installedOn} onChange={(e) => setInstalledOn(e.target.value)} />
-          </Field>
+          </Field>}
           {isAc && <>
-            <Field label="Air conditioner type"><CatalogSelect label="AC type" kind="acTypes" value={acType} onChange={setAcType}/></Field>
-            <Field label="Capacity (tonnes)"><CatalogSelect label="Capacity" kind="capacities" value={capacity} onChange={setCapacity}/></Field>
+            {show('acType') && <Field label="Air conditioner type"><CatalogSelect label="AC type" kind="acTypes" value={acType} onChange={setAcType}/></Field>}
+            {show('capacity') && <Field label="Capacity (tonnes)"><CatalogSelect label="Capacity" kind="capacities" value={capacity} onChange={setCapacity}/></Field>}
           </>}
-          {isFurniture && <Field label="Material"><CatalogSelect label="Material" kind="materials" value={material} onChange={setMaterial}/></Field>}
+          {isFurniture && show('material') && <Field label="Material"><CatalogSelect label="Material" kind="materials" value={material} onChange={setMaterial}/></Field>}
           <Field label="With">
-            <Select disabled={!canAllocate} value={holderId} onValueChange={v=>{setHolderId(v);if(v!=="store")setLocation(people.find(p=>p.id===v)?.room||"");}}>
+            <Select disabled={!canAllocate} value={holderId} onValueChange={v=>{setHolderId(v);setLocation(v==="store"?"Store":people.find(p=>p.id===v)?.room||"");}}>
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
@@ -442,15 +454,16 @@ function AssetDialog({
               </SelectContent>
             </Select>
           </Field>
-          <Field label="Room no." className="sm:col-span-2">
-            <CatalogSelect label="Room no." kind="rooms" disabled={!canAllocate} value={location} onChange={setLocation}/>
+          <Field label={holderId === "store" ? "Store location" : "Room · follows holder"} className="sm:col-span-2">
+            {holderId === "store" ? <CatalogSelect label="Room no." kind="rooms" disabled={!canAllocate} value={location} onChange={setLocation}/> : <Input aria-label="Room follows holder" disabled value={location || "Room not set"}/>}
           </Field>
-          <Field label="Source reference" htmlFor="as-source" className="sm:col-span-2">
+          {show('sourceReference') && <Field label="Source reference" htmlFor="as-source" className="sm:col-span-2">
             <Input id="as-source" value={sourceReference} maxLength={2000} onChange={(e) => setSourceReference(e.target.value)} />
-          </Field>
-          <Field label="Remarks" htmlFor="as-notes" className="sm:col-span-2">
+          </Field>}
+          <CustomFields entity="asset" kind={kind} value={customFields} onChange={setCustomFields}/>
+          {show('notes') && <Field label="Remarks" htmlFor="as-notes" className="sm:col-span-2">
             <Textarea id="as-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
-          </Field>
+          </Field>}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
@@ -463,7 +476,7 @@ function AssetDialog({
                 toast.error("Asset number is required");
                 return;
               }
-              if (!kind || (!asset && (!asr || !make || !model.trim() || !location || (isAc && (!acType || !capacity)) || (isFurniture && !material)))) {
+              if (!kind || (!asset && ((show('asr') && !asr) || (show('make') && !make) || (show('model') && !model.trim()) || (holderId === 'store' && !location) || (isAc && ((show('acType') && !acType) || (show('capacity') && !capacity))) || (isFurniture && show('material') && !material)))) {
                 toast.error("Complete ASR, type, description, make, room and the relevant specifications.");return;
               }
               setBusy(true);
@@ -472,9 +485,10 @@ function AssetDialog({
               const status = holder ? "in-use" : "in-store";
               if (asset) {
                 await updateAsset(asset.id, {
+                  customFields,
                   assetNo: assetNo.trim(),
                   kind,
-                  asr, acType: isAc ? acType : '', capacity: isAc ? capacity : '', material: isFurniture ? material : '',
+                  asr, acType, capacity, material,
                   make: make.trim(),
                   model: model.trim(),
                   serialNo: serialNo.trim(),
@@ -488,6 +502,7 @@ function AssetDialog({
                 toast.success("Asset updated");
               } else {
                 await addAsset({
+                  customFields,
                   assetNo: assetNo.trim(),
                   kind,
                   asr, acType: isAc ? acType : '', capacity: isAc ? capacity : '', material: isFurniture ? material : '',
@@ -517,7 +532,7 @@ function AssetDialog({
 
 function TransferDialog({ asset, onClose }: { asset: Asset | null; onClose: () => void }) {
   const allPeople = useRegister((s) => s.people);
-  const people = allPeople.filter((p) => p.status === "active").sort((a, b) => a.name.localeCompare(b.name));
+  const people = allPeople.filter((p) => p.status === "active" && p.id !== "p_admin").sort((a, b) => a.name.localeCompare(b.name));
   const requestAssetChange = useRegister((s) => s.requestAssetChange);
   const [to, setTo] = useState("store");
   const [note, setNote] = useState("");
@@ -538,7 +553,7 @@ function TransferDialog({ asset, onClose }: { asset: Asset | null; onClose: () =
         <DialogHeader>
           <DialogTitle>{asset?.holderId ? "Change allocation for" : "Allocate"} {asset?.assetNo}</DialogTitle>
           <DialogDescription>
-            Choose the holder and the asset’s room. The change takes effect after in-charge approval.
+            Choose the holder. Allocated assets follow the holder’s room; the change takes effect after in-charge approval.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
@@ -548,8 +563,7 @@ function TransferDialog({ asset, onClose }: { asset: Asset | null; onClose: () =
           <Field label="Move to">
             <Select value={to} onValueChange={value => {
               setTo(value);
-              const destination = people.find(person => person.id === value)?.room;
-              if (destination) setLocation(destination);
+              setLocation(value === "store" ? "Store" : people.find(person => person.id === value)?.room || "");
             }}>
               <SelectTrigger aria-label="New holder">
                 <SelectValue />
@@ -564,7 +578,7 @@ function TransferDialog({ asset, onClose }: { asset: Asset | null; onClose: () =
               </SelectContent>
             </Select>
           </Field>
-          <Field label="Room no."><CatalogSelect label="Room no." kind="rooms" value={location} onChange={setLocation}/></Field>
+          <Field label={next ? "Room · follows holder" : "Store location"}>{next ? <Input aria-label="Room follows holder" disabled value={location || "Room not set"}/> : <CatalogSelect label="Room no." kind="rooms" value={location} onChange={setLocation}/>}</Field>
           <Field label="Note" htmlFor="tr-note">
             <Input
               id="tr-note"
@@ -578,10 +592,10 @@ function TransferDialog({ asset, onClose }: { asset: Asset | null; onClose: () =
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={busy || !changed || !location.trim()}
+          <Button disabled={busy || !changed || (!next && !location.trim())}
             onClick={async () => {
               if (!asset) return;
-              if (!location.trim()) { toast.error("Select a room number."); return; }
+              if (!next && !location.trim()) { toast.error("Select a store location."); return; }
               setBusy(true);
               try {
                 const requestType = asset.holderId === next ? "Room change" : next ? "Transfer" : "Return to store";
@@ -743,10 +757,11 @@ function AssetDetailDialog({
               <AssetStatusBadge status={asset.status}/>
               {asset.deactivationReason && <p className="text-muted-foreground">Last deactivation · {asset.deactivationReason}{asset.deactivatedAt ? ` · ${formatDateTime(asset.deactivatedAt)}` : ''}</p>}
               {asset.notes ? <p className="text-muted-foreground">{asset.notes}</p> : null}
+              <CustomFieldSummary entity="asset" kind={asset.kind} value={asset.customFields}/>
             </div>
             <div className="flex gap-2">
               {isActiveAsset(asset) && <Button size="sm" onClick={onTransfer}>{asset.holderId ? "Change allocation" : "Allocate"}</Button>}
-              {asset.status !== 'condemned' && <Button size="sm" variant="outline" onClick={onLifecycle}>{asset.status === 'deactivated' ? 'Reactivate' : 'Deactivate'}</Button>}
+              {asset.status !== 'condemned' && (asset.status !== 'deactivated' || canSwap) && <Button size="sm" variant="outline" onClick={onLifecycle}>{asset.status === 'deactivated' ? 'Reactivate' : 'Deactivate'}</Button>}
               {canSwap && isActiveAsset(asset) && <Button size="sm" variant="outline" onClick={onSwap}>
                 Swap
               </Button>}

@@ -68,7 +68,7 @@ export function AuditBoard() {
             <Card>
               <CardContent className="grid gap-3 p-4">
                 <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{person.name}</p><button disabled={!canReconcile} className="room-chip" onClick={async()=>{const room=await askText(`Room for ${person.name}`,person.room||"");if(room!==null){await updateRoom(person.id,room);toast.success("Default room and matching asset locations updated");}}}>Room {person.room||"Not set"} · Edit</button></div>
+                  <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{person.name}</p><button disabled={!canReconcile} className="room-chip" onClick={async()=>{const room=await askText(`Room for ${person.name}`,person.room||"");if(room!==null){await updateRoom(person.id,room);toast.success("Person’s room and all their assets updated");}}}>Room {person.room||"Not set"}{person.roomName ? ` · ${person.roomName}` : ''} · Edit</button></div>
                   <p className="text-sm text-muted-foreground">
                     {person.personnelNo || "No personnel no."} · {person.designation}
                   </p>
@@ -275,7 +275,7 @@ function LooseDialog({ asset, onClose }: { asset: Asset | null; onClose: () => v
   const people = useRegister((s) => s.people);
   const assets = useRegister((s) => s.assets);
   const auditAssign = useRegister((s) => s.auditAssign);
-  const active = people.filter((p) => p.status === "active");
+  const active = people.filter((p) => p.status === "active" && p.id !== "p_admin");
   const [personId, setPersonId] = useState("");
   const [room, setRoom] = useState("");
 

@@ -149,8 +149,8 @@ function SlipDetail() {
       {slip.approvalNote && <p className="rounded-xl bg-accent p-4 text-sm">Storekeeper note: {slip.approvalNote}</p>}
       {slip.receiptProblem && <p className="rounded-xl bg-warn-soft p-4 text-sm text-warn">Receipt problem: {slip.receiptProblem}</p>}
       {slip.status === "issued" && slip.personId === user.personId && <Button variant="outline" onClick={async()=>{const reason=await askText("Describe the missing or incorrect material:");if(reason?.trim()){await reportReceipt(slip.id,reason);toast.success("Problem reported to the storekeeper");}}}><TriangleAlert /> Report a receipt problem</Button>}
-      <div className="flex flex-col gap-2 sm:flex-row">{slip.personId===user.personId && ["open","approved"].includes(slip.status) && <><Button variant="outline" onClick={()=>setEditing(true)}><Pencil /> Edit requirement</Button>{user.role==="employee"&&<Button variant="outline" onClick={async()=>{await cancelSlip(slip.id);toast.success("Request cancelled");}}><Ban /> Cancel request</Button>}</>}
-        {user.role !== "employee" && ["open","approved"].includes(slip.status) ? (
+      <div className="flex flex-col gap-2 sm:flex-row">{slip.personId===user.personId && ["open","approved"].includes(slip.status) && <><Button variant="outline" onClick={()=>setEditing(true)}><Pencil /> Edit requirement</Button>{(user.role === 'employee' || user.role === 'owner')&&<Button variant="outline" onClick={async()=>{await cancelSlip(slip.id);toast.success("Request cancelled");}}><Ban /> Cancel request</Button>}</>}
+        {(user.role !== 'employee' && user.role !== 'owner') && ["open","approved"].includes(slip.status) ? (
           <>
             <Button
               className="sm:flex-1"

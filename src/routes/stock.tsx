@@ -1,3 +1,4 @@
+import { CustomFields, CustomFieldSummary, useBuiltinVisibility } from '@/components/form-builder';
 import { StockHistory } from "@/components/stock-history";
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -5,7 +6,7 @@ import { ArrowUpDown, History, Info, LayoutGrid, List, PackagePlus, PackageSearc
 import { toast } from "sonner";
 import { useSession } from "@/lib/session";
 import { useRegister } from "@/lib/store/use-register";
-import type { InventoryItem } from "@/lib/store/types";
+import type { InventoryItem, StockCorrection } from "@/lib/store/types";
 import { PageHeader } from "@/components/page-header";
 import { SearchField } from "@/components/search-field";
 import {
@@ -55,6 +56,8 @@ const FILTERS = [
   ["out", "Out of stock", "bg-red-600"],
   ["healthy", "Healthy", "bg-emerald-500"],
 ] as const;
+// Stable fallback: a fresh [] inside a store selector re-renders forever (React error #185).
+const NO_CORRECTIONS: StockCorrection[] = [];
 const SORTS = { name: "Name A–Z", lowest: "Lowest stock first", highest: "Highest stock first" } as const;
 type SortKey = keyof typeof SORTS;
 const available = (i: InventoryItem) => i.availableQty ?? i.qty;
@@ -83,8 +86,11 @@ function StockMeter({ n, className = "" }: { n: number; className?: string }) {
 
 function StockPage() {
   const user = useSession((s) => s.user)!;
-  const staff = user.role !== "employee";
+  const staff = (user.role !== 'employee' && user.role !== 'owner');
   const items = useRegister((s) => s.items);
+  const corrections = useRegister(s => s.stockCorrections ?? NO_CORRECTIONS);
+  const reviewCorrection = useRegister(s => s.reviewStockCorrection);
+  const [reviewing, setReviewing] = useState<string | null>(null);
   const { filter } = Route.useSearch();
   const navigate = useNavigate();
   const [q, setQ] = useState(""),
@@ -126,11 +132,11 @@ function StockPage() {
           variant="outline"
           aria-label={compact ? "Receive stock for " + i.name : undefined}
           title={compact ? "Receive stock" : undefined}
-          className={compact ? "size-9 p-0" : undefined}
+          className={compact ? "whitespace-nowrap" : undefined}
           onClick={() => setReceiving(i)}
         >
           <PackagePlus className="size-4" />
-          {!compact && "Receive stock"}
+          {compact ? "Add stock" : "Receive stock"}
         </Button>
         <Button size="sm" variant="ghost" title="Stock history" aria-label={"Stock history for " + i.name} className="size-9 p-0" onClick={() => setHistory(i)}>
           <History className="size-4" />
@@ -163,6 +169,7 @@ function StockPage() {
           )
         }
       />
+      {staff && corrections.some(r=>r.status==='pending') && <section className="rounded-2xl border bg-card p-4 space-y-3"><h2 className="font-semibold">Stock corrections awaiting approval</h2>{corrections.filter(r=>r.status==='pending').map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3"><div><p className="font-medium">{r.itemName} · {r.make || 'Generic'}</p><p className="text-sm text-muted-foreground">{r.fromQty} → {r.targetQty} {r.unit} · {r.requestedByName}</p><p className="text-sm">{r.reason}</p></div>{user.role==='admin' && <div className="flex gap-2">{(['approve','reject'] as const).map(decision=><Button key={decision} size="sm" variant={decision==='approve'?'default':'outline'} disabled={!!reviewing} onClick={async()=>{setReviewing(r.id);try{await reviewCorrection(r.id,decision);toast.success(decision==='approve'?'Stock correction approved':'Stock correction rejected');}catch(error){toast.error((error as Error).message)}finally{setReviewing(null)}}}>{decision==='approve'?'Approve':'Reject'}</Button>)}</div>}</div>)}</section>}
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         <SearchField className="min-w-48 basis-full sm:basis-0 sm:flex-1" value={q} onChange={setQ} placeholder="Search name, make, category or unit…" />
         <Select
@@ -253,6 +260,7 @@ function StockPage() {
                   <div className="min-w-0">
                     <h2 className="item-description font-semibold leading-snug">{i.name}</h2>
                     <p className="mt-0.5 text-sm text-muted-foreground">{i.make || "Generic"} · {i.category}</p>
+                    <CustomFieldSummary entity="inventory" kind={i.category} value={i.customFields}/>
                   </div>
                 </div>
                 <div className="mt-5 flex items-end justify-between gap-3">
@@ -297,6 +305,7 @@ function StockPage() {
                     <div className="min-w-0">
                       <p className="item-description text-sm leading-snug font-medium">{i.name}</p>
                       <p className="truncate text-xs text-muted-foreground">{i.make || "Generic"} · {i.category}</p>
+                      <CustomFieldSummary entity="inventory" kind={i.category} value={i.customFields}/>
                     </div>
                   </div>
                   <div className="text-right sm:text-left">
@@ -366,9 +375,11 @@ function ItemForm({
       minQty: Math.max(1, item?.minQty || 1),
       qty: item?.qty || 0,
       icon: item?.icon || "auto",
+      customFields: item?.customFields || {},
     }),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const show = useBuiltinVisibility('inventory', draft.category);
   const set = (k: string, v: string | number) =>
     setDraft((s) => ({ ...s, [k]: v }));
   return (
@@ -402,14 +413,14 @@ function ItemForm({
         <ItemNameInput value={draft.name} onChange={(v) => set("name", v)} />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Make">
+        {show('make') && <Field label="Make">
           <CatalogSelect
             label="Make"
             kind="makes"
             value={draft.make}
             onChange={(v) => set("make", v)}
           />
-        </Field>
+        </Field>}
         <Field label="Category">
           <CatalogSelect
             label="Category"
@@ -444,7 +455,8 @@ function ItemForm({
           </Field>
         )}
       </div>
-      <Field label="Item icon">
+      <CustomFields entity="inventory" kind={draft.category} value={draft.customFields} onChange={v=>setDraft(s=>({...s,customFields:v}))}/>
+      {show('icon') && <Field label="Item icon">
         <div className="grid grid-cols-5 gap-2 sm:grid-cols-8">
           <Button
             type="button"
@@ -471,7 +483,7 @@ function ItemForm({
             </Button>
           ))}
         </div>
-      </Field>
+      </Field>}
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}

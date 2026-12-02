@@ -32,3 +32,6 @@ jobs:
       - run: node server/mysql-migration-test.mjs
         env:
           MYSQL_URL: mysql://root:integration-only-password@127.0.0.1:3306/kuber_test
+      - run: node server/mysql-encrypted-backup-test.mjs
+        env:
+          MYSQL_URL: mysql://root:integration-only-password@127.0.0.1:3306/kuber_test
