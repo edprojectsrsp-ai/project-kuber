@@ -30,7 +30,7 @@ function Dashboard() {
       ["open", "approved"].includes(s.status),
     ).length,
     awaiting = slips.filter((s) => s.status === "issued").length,
-    low = items.filter((i) => (i.availableQty ?? i.qty) < 10),
+    low = items.filter((i) => !i.inactive && (i.availableQty ?? i.qty) < 10),
     unallocated = assets.filter(
       (a) => !a.holderId && isActiveAsset(a),
     ).length;
@@ -157,7 +157,7 @@ function Dashboard() {
       )}
       <div className={staff ? "grid gap-3 lg:grid-cols-2" : ""}>
         <RequestPipeline slips={slips} />
-        {staff ? <StockHealth items={items} /> : null}
+        {staff ? <StockHealth items={items.filter(i => !i.inactive)} /> : null}
       </div>
       <section className="rounded-2xl border bg-card p-5 sm:p-6">
         <div className="mb-5 flex justify-between gap-3">

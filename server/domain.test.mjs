@@ -75,3 +75,17 @@ test('stock correction rejects stale counts and leaves balance unchanged',()=>{c
 
 
 test('stock correction approval defaults off and only an administrator can change it',()=>{const d=sampleRegister(),i=d.items[0],before=i.qty;assert.throws(()=>run(d,'adjustStock',[i.id,before-1,'Count'],admin),/storekeeper/);assert.throws(()=>run(d,'updateSettings',[{stockCorrectionApprovalRequired:true}]),/administrator/);const r=run(d,'adjustStock',[i.id,before-1,'Count']);assert.equal(r.pending,false);assert.equal(i.qty,before-1);});
+
+test('inventory deactivation retains history, requires zero stock and resolved requests, and can be reversed',()=>{
+ const d=sampleRegister(),i=d.items[0]; d.slips=[]; d.moves=[]; i.qty=2;
+ assert.throws(()=>run(d,'deactivateItem',[i.id]),/zero stock/);
+ run(d,'adjustStock',[i.id,0,'Physical count']);
+ const request=run(d,'createSlip',[{personId:'p1',lines:[{itemId:i.id,qty:1}]}],employee);
+ assert.throws(()=>run(d,'deactivateItem',[i.id]),/open requests/);
+ run(d,'cancelSlip',[request],employee);
+ assert.throws(()=>run(d,'deactivateItem',[i.id],employee),/storekeeper/);
+ run(d,'deactivateItem',[i.id]); assert.equal(i.inactive,true);assert.equal(d.moves[0].qty,2);
+ assert.throws(()=>run(d,'receiveStock',[i.id,1,'delivery']),/deactivated/);
+ assert.throws(()=>run(d,'createSlip',[{personId:'p1',lines:[{itemId:i.id,qty:1}]}],employee),/deactivated/);
+ run(d,'reactivateItem',[i.id]);run(d,'receiveStock',[i.id,3,'delivery']);assert.equal(i.qty,3);assert.equal(d.moves.length>=2,true);
+});

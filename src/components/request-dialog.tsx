@@ -52,7 +52,7 @@ function RequestForm({ slip, onClose }: { slip?: Slip; onClose: () => void }) {
     [error, setError] = useState("");
   const results = items.filter(
     (i) =>
-      !lines.some((l) => l.itemId === i.id) &&
+      !i.inactive && !lines.some((l) => l.itemId === i.id) &&
       [i.name, i.make, i.category, i.unit]
         .join(" ")
         .toLowerCase()

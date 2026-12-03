@@ -77,6 +77,9 @@ export interface InventoryItem {
   icon?: string;
   qty: number;
   sampleBalance?: boolean;
+  inactive?: boolean;
+  deactivatedAt?: string;
+  deactivatedBy?: string;
   reservedQty?: number;
   availableQty?: number;
 }
@@ -88,6 +91,7 @@ export interface StockMove {
   type: "in" | "out";
   qty: number;
   slipId?: string;
+  by?: string;
   note: string;
 }
 

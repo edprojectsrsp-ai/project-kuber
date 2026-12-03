@@ -2,7 +2,7 @@ import { CustomFields, CustomFieldSummary, useBuiltinVisibility } from '@/compon
 import { StockHistory } from "@/components/stock-history";
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { ArrowUpDown, History, Info, LayoutGrid, List, PackagePlus, PackageSearch, Pencil, Plus } from "lucide-react";
+import { ArrowUpDown, History, Info, LayoutGrid, List, PackagePlus, PackageSearch, Pencil, Plus, Power, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/lib/session";
 import { useRegister } from "@/lib/store/use-register";
@@ -104,10 +104,12 @@ function StockPage() {
     [editing, setEditing] = useState<InventoryItem | "new" | null>(null),
     [receiving, setReceiving] = useState<InventoryItem | null>(null),
     [request, setRequest] = useState(false),
-    [history, setHistory] = useState<InventoryItem | null>(null);
+    [history, setHistory] = useState<InventoryItem | null>(null),
+    [showInactive, setShowInactive] = useState(false),
+    [changing, setChanging] = useState<string | null>(null);
   const query = q.trim().toLowerCase();
   const searched = items.filter((i) =>
-    [i.name, i.make, i.category, i.unit, i.qty, available(i)].join(" ").toLowerCase().includes(query),
+    (staff ? !!i.inactive === showInactive : !i.inactive) && [i.name, i.make, i.category, i.unit, i.qty, available(i)].join(" ").toLowerCase().includes(query),
   );
   const filtered = searched
     .filter((i) => inFilter(available(i), filter))
@@ -127,7 +129,7 @@ function StockPage() {
   const actions = (i: InventoryItem, compact: boolean) =>
     staff && (
       <>
-        <Button
+        {!i.inactive && <Button
           size="sm"
           variant="outline"
           aria-label={compact ? "Receive stock for " + i.name : undefined}
@@ -137,13 +139,14 @@ function StockPage() {
         >
           <PackagePlus className="size-4" />
           {compact ? "Add stock" : "Receive stock"}
-        </Button>
+        </Button>}
         <Button size="sm" variant="ghost" title="Stock history" aria-label={"Stock history for " + i.name} className="size-9 p-0" onClick={() => setHistory(i)}>
           <History className="size-4" />
         </Button>
-        <Button size="sm" variant="ghost" title="Edit item" aria-label={"Edit " + i.name} className="size-9 p-0" onClick={() => setEditing(i)}>
+        {!i.inactive && <Button size="sm" variant="ghost" title="Edit item" aria-label={"Edit " + i.name} className="size-9 p-0" onClick={() => setEditing(i)}>
           <Pencil className="size-4" />
-        </Button>
+        </Button>}
+        <Button size="sm" variant="ghost" disabled={!!changing || (!i.inactive && i.qty !== 0)} title={i.inactive ? "Reactivate item" : i.qty !== 0 ? "Only zero-stock items can be deactivated" : "Deactivate item"} aria-label={(i.inactive ? "Reactivate " : "Deactivate ") + i.name} onClick={async()=>{setChanging(i.id);try{if(i.inactive)await useRegister.getState().reactivateItem(i.id);else await useRegister.getState().deactivateItem(i.id);toast.success(i.inactive ? "Item reactivated" : "Item deactivated");}catch(e){toast.error((e as Error).message)}finally{setChanging(null)}}}>{i.inactive ? <RotateCcw className="size-4"/> : <Power className="size-4"/>}</Button>
       </>
     );
   return (
@@ -209,6 +212,7 @@ function StockPage() {
           ))}
         </div>
       </div>
+      {staff && <div className="flex gap-2"><Button variant={!showInactive ? "secondary" : "outline"} onClick={()=>{setShowInactive(false);setFilter("all")}}>Active items</Button><Button variant={showInactive ? "secondary" : "outline"} onClick={()=>{setShowInactive(true);setFilter("all")}}>Deactivated ({items.filter(i=>i.inactive).length})</Button></div>}
       <div role="tablist" aria-label="Stock availability" className="chip-row">
         {FILTERS.map(([key, label, dot]) => {
           const active = (filter || "all") === key;
@@ -224,7 +228,7 @@ function StockPage() {
       </div>
       <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
         <span>
-          {filtered.length} of {items.length} items
+          {filtered.length} of {items.filter(i => !!i.inactive === showInactive).length} items
           {(query || filter) && filtered.length !== items.length && (
             <button className="ml-2 font-medium text-primary hover:underline" onClick={clear}>Clear filters</button>
           )}

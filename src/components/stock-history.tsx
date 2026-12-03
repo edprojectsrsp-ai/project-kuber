@@ -28,7 +28,7 @@ export function StockHistory({
         if (!v) onClose();
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-auto">
+      <DialogContent className="max-h-[90dvh] max-w-5xl overflow-auto">
         {item && <HistoryForm key={item.id} id={item.id} />}
       </DialogContent>
     </Dialog>
@@ -38,6 +38,10 @@ function HistoryForm({ id }: { id: string }) {
   const needsApproval = useRegister(s => s.settings.stockCorrectionApprovalRequired === true);
   const item = useRegister((s) => s.items.find((i) => i.id === id))!;
   const moves = useRegister((s) => s.moves).filter((m) => m.itemId === id);
+  const slips = useRegister(s => s.slips);
+  const people = useRegister(s => s.people);
+  let balance = item.qty;
+  const rows = moves.map(m => { const after = balance; balance += m.type === "in" ? -m.qty : m.qty; const slip = slips.find(s => s.id === m.slipId); const person = people.find(p => p.id === slip?.personId); return { ...m, after, slip, person }; });
   const [count, setCount] = useState(item.qty),
     [note, setNote] = useState(""),
     [adjusting, setAdjusting] = useState(false),
@@ -50,9 +54,9 @@ function HistoryForm({ id }: { id: string }) {
           {item.make} · {item.qty} {item.unit} on shelf
         </DialogDescription>
       </DialogHeader>
-      <Button variant="outline" onClick={() => setAdjusting((v) => !v)}>
+      {!item.inactive && <Button variant="outline" onClick={() => setAdjusting((v) => !v)}>
         Record physical count
-      </Button>
+      </Button>}
       {adjusting && (
         <form
           className="space-y-3 rounded-xl bg-muted p-4"
@@ -87,36 +91,14 @@ function HistoryForm({ id }: { id: string }) {
           <p className="text-xs text-muted-foreground">{needsApproval ? 'A lower count must be submitted by the storekeeper and approved by an administrator.' : 'Only the storekeeper can record a lower count; approval is currently off.'}</p><Button disabled={busy || !note.trim()}>Save count</Button>
         </form>
       )}
-      <div className="space-y-2">
-        {[...moves]
-          .sort((a, b) => b.at.localeCompare(a.at))
-          .map((m) => (
-            <div
-              className="flex items-start justify-between gap-3 rounded-xl border p-3"
-              key={m.id}
-            >
-              <div>
-                <p className="text-sm">{m.note || "Stock movement"}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {formatDateTime(m.at)}
-                </p>
-              </div>
-              <strong
-                className={
-                  m.type === "in" ? "text-emerald-600" : "text-orange-600"
-                }
-              >
-                {m.type === "in" ? "+" : "−"}
-                {m.qty} {item.unit}
-              </strong>
-            </div>
-          ))}
-        {!moves.length && (
-          <p className="text-sm text-muted-foreground">
-            No stock movements yet.
-          </p>
-        )}
+      <div className="overflow-x-auto rounded-xl border">
+        <table className="w-full min-w-[750px] text-left text-sm">
+          <thead className="bg-muted/60 text-xs uppercase text-muted-foreground"><tr><th className="p-3">Date</th><th className="p-3">Details / reference</th><th className="p-3">Issued to</th><th className="p-3">Recorded by</th><th className="p-3 text-right">Received</th><th className="p-3 text-right">Issued / reduced</th><th className="p-3 text-right">Balance</th></tr></thead>
+          <tbody className="divide-y">{rows.map(m => <tr key={m.id}><td className="p-3 whitespace-nowrap">{formatDateTime(m.at)}</td><td className="p-3">{m.note || "Stock movement"}{m.slip && <div className="text-xs text-muted-foreground">{m.slip.number}</div>}</td><td className="p-3">{m.person ? `${m.person.name} · ${m.person.personnelNo}` : m.slipId ? "Employee unavailable" : "—"}</td><td className="p-3">{m.by || "—"}</td><td className="p-3 text-right tabular-nums text-emerald-700">{m.type === "in" ? m.qty : "—"}</td><td className="p-3 text-right tabular-nums text-orange-700">{m.type === "out" ? m.qty : "—"}</td><td className="p-3 text-right tabular-nums font-medium">{m.after}</td></tr>)}</tbody>
+        </table>
+        {!moves.length && <p className="p-4 text-sm text-muted-foreground">No stock movements yet.</p>}
       </div>
+      <p className="text-xs text-muted-foreground">Register for {item.name} · {item.make || "Generic"} · unit: {item.unit}. Most recent entries first.</p>
     </div>
   );
 }
