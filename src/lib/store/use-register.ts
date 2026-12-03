@@ -14,7 +14,7 @@ interface RegisterState extends RegisterData {
  retirePerson:(id:string,targets:Record<string,string>)=>Promise<void>;
  addAsset:(draft:AssetDraft)=>Promise<string>;updateAsset:(id:string,patch:Partial<AssetDraft>)=>Promise<void>;
  transferAsset:(id:string,to:string|null,note:string,storeLocation?:string)=>Promise<void>;auditAssign:(id:string,to:string|null,room:string,note?:string,keepExisting?:boolean)=>Promise<void>;swapAssets:(a:string,b:string,note:string)=>Promise<void>;
- correctStockReceipt:(moveId:string,qty:number,reason:string)=>Promise<{pending:boolean}>;
+ correctStockReceipt:(moveId:string,qty:number,reason:string,reference:string)=>Promise<{pending:boolean}>;
  deactivateItem:(id:string)=>Promise<void>;reactivateItem:(id:string)=>Promise<void>;
  addItem:(draft:ItemDraft)=>Promise<string>;updateItem:(id:string,patch:Partial<ItemDraft>)=>Promise<void>;receiveStock:(id:string,qty:number,note:string)=>Promise<void>;adjustStock:(id:string,qty:number,note:string)=>Promise<{pending:boolean}>;reviewStockCorrection:(id:string,decision:'approve'|'reject')=>Promise<void>;
  createSlip:(input:{personId:string;purpose:string;lines:SlipLine[]})=>Promise<string>;

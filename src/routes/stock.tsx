@@ -86,6 +86,7 @@ function StockMeter({ n, className = "" }: { n: number; className?: string }) {
 
 function StockPage() {
   const user = useSession((s) => s.user)!;
+  const owner = user.role === 'owner';
   const staff = (user.role !== 'employee' && user.role !== 'owner');
   const items = useRegister((s) => s.items);
   const corrections = useRegister(s => s.stockCorrections ?? NO_CORRECTIONS);
@@ -109,7 +110,7 @@ function StockPage() {
     [changing, setChanging] = useState<string | null>(null);
   const query = q.trim().toLowerCase();
   const searched = items.filter((i) =>
-    (staff ? !!i.inactive === showInactive : !i.inactive) && [i.name, i.make, i.category, i.unit, i.qty, available(i)].join(" ").toLowerCase().includes(query),
+    (staff ? !!i.inactive === showInactive : !i.inactive) && [i.name, i.stockNo, i.make, i.category, i.unit, i.qty, available(i)].join(" ").toLowerCase().includes(query),
   );
   const filtered = searched
     .filter((i) => inFilter(available(i), filter))
@@ -127,9 +128,9 @@ function StockPage() {
     setFilter("all");
   };
   const actions = (i: InventoryItem, compact: boolean) =>
-    staff && (
+    (staff || owner) && (
       <>
-        {!i.inactive && <Button
+        {staff && !i.inactive && <Button
           size="sm"
           variant="outline"
           aria-label={compact ? "Receive stock for " + i.name : undefined}
@@ -143,10 +144,10 @@ function StockPage() {
         <Button size="sm" variant="ghost" title="Stock history" aria-label={"Stock history for " + i.name} className="size-9 p-0" onClick={() => setHistory(i)}>
           <History className="size-4" />
         </Button>
-        {!i.inactive && <Button size="sm" variant="ghost" title="Edit item" aria-label={"Edit " + i.name} className="size-9 p-0" onClick={() => setEditing(i)}>
+        {staff && !i.inactive && <Button size="sm" variant="ghost" title="Edit item" aria-label={"Edit " + i.name} className="size-9 p-0" onClick={() => setEditing(i)}>
           <Pencil className="size-4" />
         </Button>}
-        <Button size="sm" variant="ghost" disabled={!!changing || (!i.inactive && i.qty !== 0)} title={i.inactive ? "Reactivate item" : i.qty !== 0 ? "Only zero-stock items can be deactivated" : "Deactivate item"} aria-label={(i.inactive ? "Reactivate " : "Deactivate ") + i.name} onClick={async()=>{setChanging(i.id);try{if(i.inactive)await useRegister.getState().reactivateItem(i.id);else await useRegister.getState().deactivateItem(i.id);toast.success(i.inactive ? "Item reactivated" : "Item deactivated");}catch(e){toast.error((e as Error).message)}finally{setChanging(null)}}}>{i.inactive ? <RotateCcw className="size-4"/> : <Power className="size-4"/>}</Button>
+        {staff && <Button size="sm" variant="ghost" disabled={!!changing || (!i.inactive && i.qty !== 0)} title={i.inactive ? "Reactivate item" : i.qty !== 0 ? "Only zero-stock items can be deactivated" : "Deactivate item"} aria-label={(i.inactive ? "Reactivate " : "Deactivate ") + i.name} onClick={async()=>{setChanging(i.id);try{if(i.inactive)await useRegister.getState().reactivateItem(i.id);else await useRegister.getState().deactivateItem(i.id);toast.success(i.inactive ? "Item reactivated" : "Item deactivated");}catch(e){toast.error((e as Error).message)}finally{setChanging(null)}}}>{i.inactive ? <RotateCcw className="size-4"/> : <Power className="size-4"/>}</Button>}
       </>
     );
   return (
@@ -174,7 +175,7 @@ function StockPage() {
       />
       {staff && corrections.some(r=>r.status==='pending') && <section className="rounded-2xl border bg-card p-4 space-y-3"><h2 className="font-semibold">Stock corrections awaiting approval</h2>{corrections.filter(r=>r.status==='pending').map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3"><div><p className="font-medium">{r.itemName} · {r.make || 'Generic'}</p><p className="text-sm text-muted-foreground">{r.fromQty} → {r.targetQty} {r.unit} · {r.requestedByName}</p><p className="text-sm">{r.reason}</p></div>{user.role==='admin' && <div className="flex gap-2">{(['approve','reject'] as const).map(decision=><Button key={decision} size="sm" variant={decision==='approve'?'default':'outline'} disabled={!!reviewing} onClick={async()=>{setReviewing(r.id);try{await reviewCorrection(r.id,decision);toast.success(decision==='approve'?'Stock correction approved':'Stock correction rejected');}catch(error){toast.error((error as Error).message)}finally{setReviewing(null)}}}>{decision==='approve'?'Approve':'Reject'}</Button>)}</div>}</div>)}</section>}
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-        <SearchField className="min-w-48 basis-full sm:basis-0 sm:flex-1" value={q} onChange={setQ} placeholder="Search name, make, category or unit…" />
+        <SearchField className="min-w-48 basis-full sm:basis-0 sm:flex-1" value={q} onChange={setQ} placeholder="Search stock number, name, make, category or unit…" />
         <Select
           value={sort}
           onValueChange={(v) => {
@@ -263,7 +264,7 @@ function StockPage() {
                   <ItemIcon name={i.name} icon={i.icon} badge className="size-12" />
                   <div className="min-w-0">
                     <h2 className="item-description font-semibold leading-snug">{i.name}</h2>
-                    <p className="mt-0.5 text-sm text-muted-foreground">{i.make || "Generic"} · {i.category}</p>
+                    <p className="mt-0.5 text-sm text-muted-foreground">{i.make || "Generic"} · {i.category}{i.stockNo ? ` · Stock no. ${i.stockNo}` : ""}</p>
                     <CustomFieldSummary entity="inventory" kind={i.category} value={i.customFields}/>
                   </div>
                 </div>
@@ -277,7 +278,7 @@ function StockPage() {
                 {(i.reservedQty ?? 0) > 0 && (
                   <p className="mt-2 text-xs text-muted-foreground">{i.qty} on shelf · {i.reservedQty} reserved</p>
                 )}
-                {staff && (
+                {(staff || owner) && (
                   <div className="mt-auto pt-4">
                     <div className="flex items-center gap-1 border-t pt-3">
                       {actions(i, false)}
@@ -290,7 +291,7 @@ function StockPage() {
         </div>
       ) : (
         <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
-          <div className={"hidden gap-4 border-b bg-muted/60 px-4 py-2.5 text-xs font-medium tracking-wide text-muted-foreground uppercase sm:grid " + (staff ? "sm:grid-cols-[minmax(0,1fr)_10rem_8rem_8.5rem]" : "sm:grid-cols-[minmax(0,1fr)_10rem_8rem]")}>
+          <div className={"hidden gap-4 border-b bg-muted/60 px-4 py-2.5 text-xs font-medium tracking-wide text-muted-foreground uppercase sm:grid " + ((staff || owner) ? "sm:grid-cols-[minmax(0,1fr)_10rem_8rem_8.5rem]" : "sm:grid-cols-[minmax(0,1fr)_10rem_8rem]")}>
             <span>Item</span>
             <span>Available</span>
             <span>Status</span>
@@ -302,13 +303,13 @@ function StockPage() {
               return (
                 <li
                   key={i.id}
-                  className={"grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 transition hover:bg-muted/40 " + (staff ? "sm:grid-cols-[minmax(0,1fr)_10rem_8rem_8.5rem]" : "sm:grid-cols-[minmax(0,1fr)_10rem_8rem]")}
+                  className={"grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 transition hover:bg-muted/40 " + ((staff || owner) ? "sm:grid-cols-[minmax(0,1fr)_10rem_8rem_8.5rem]" : "sm:grid-cols-[minmax(0,1fr)_10rem_8rem]")}
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <ItemIcon name={i.name} icon={i.icon} badge className="size-9" />
                     <div className="min-w-0">
                       <p className="item-description text-sm leading-snug font-medium">{i.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">{i.make || "Generic"} · {i.category}</p>
+                      <p className="truncate text-xs text-muted-foreground">{i.make || "Generic"} · {i.category}{i.stockNo ? ` · Stock no. ${i.stockNo}` : ""}</p>
                       <CustomFieldSummary entity="inventory" kind={i.category} value={i.customFields}/>
                     </div>
                   </div>
@@ -320,7 +321,7 @@ function StockPage() {
                     <StockMeter n={n} className="mt-1.5 ml-auto w-20 sm:ml-0 sm:w-28" />
                   </div>
                   <div className="hidden sm:block"><StockPill n={n} /></div>
-                  {staff && <div className="col-span-2 -mt-1 flex gap-1 pl-12 sm:col-span-1 sm:mt-0 sm:justify-end sm:pl-0">{actions(i, true)}</div>}
+                  {(staff || owner) && <div className="col-span-2 -mt-1 flex gap-1 pl-12 sm:col-span-1 sm:mt-0 sm:justify-end sm:pl-0">{actions(i, true)}</div>}
                 </li>
               );
             })}
@@ -373,6 +374,7 @@ function ItemForm({
 }) {
   const [draft, setDraft] = useState({
       name: item?.name || "",
+      stockNo: item?.stockNo || "",
       make: item?.make || "",
       category: item?.category || "Stationery",
       unit: item?.unit || "nos",
@@ -416,6 +418,7 @@ function ItemForm({
       <Field label="Name">
         <ItemNameInput value={draft.name} onChange={(v) => set("name", v)} />
       </Field>
+      <Field label="Stock number"><Input aria-label="Stock number" value={draft.stockNo} onChange={e=>set("stockNo", e.target.value)} placeholder="Stock number (optional)" /></Field>
       <div className="grid gap-4 sm:grid-cols-2">
         {show('make') && <Field label="Make">
           <CatalogSelect
@@ -533,7 +536,7 @@ function ReceiveForm({
       <DialogHeader>
         <DialogTitle>Receive {item.name}</DialogTitle>
         <DialogDescription>
-          {item.make} · {item.qty} {item.unit} currently on shelf
+          {item.make} · {item.stockNo ? `Stock no. ${item.stockNo} · ` : ""}{item.qty} {item.unit} currently on shelf
         </DialogDescription>
       </DialogHeader>
       <QuantityControl value={qty} onChange={setQty} />

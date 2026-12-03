@@ -70,6 +70,7 @@ export interface InventoryItem {
   customFields?: Record<string,string>;
   id: string;
   name: string;
+  stockNo?: string;
   category: string;
   make: string;
   unit: string;
@@ -92,6 +93,7 @@ export interface StockMove {
   qty: number;
   slipId?: string;
   by?: string;
+  reference?: string;
   correctionOf?: string;
   correctionTo?: number;
   note: string;

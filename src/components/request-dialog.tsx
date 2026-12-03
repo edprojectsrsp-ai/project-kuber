@@ -53,7 +53,7 @@ function RequestForm({ slip, onClose }: { slip?: Slip; onClose: () => void }) {
   const results = items.filter(
     (i) =>
       !i.inactive && !lines.some((l) => l.itemId === i.id) &&
-      [i.name, i.make, i.category, i.unit]
+      [i.name, i.stockNo, i.make, i.category, i.unit]
         .join(" ")
         .toLowerCase()
         .includes(q.toLowerCase()),

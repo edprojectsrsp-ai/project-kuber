@@ -50,16 +50,17 @@ function HistoryForm({ id }: { id: string }) {
     [busy, setBusy] = useState(false),
     [correcting, setCorrecting] = useState<string | null>(null),
     [correctedQty, setCorrectedQty] = useState(0),
-    [correctionReason, setCorrectionReason] = useState("");
+    [correctionReason, setCorrectionReason] = useState(""),
+    [correctedReference, setCorrectedReference] = useState("");
   return (
     <div className="space-y-4">
       <DialogHeader>
         <DialogTitle>{item.name} · stock history</DialogTitle>
         <DialogDescription>
-          {item.make} · {item.qty} {item.unit} on shelf
+          {item.make} · {item.stockNo ? `Stock no. ${item.stockNo} · ` : ""}{item.qty} {item.unit} on shelf
         </DialogDescription>
       </DialogHeader>
-      {!item.inactive && <Button variant="outline" onClick={() => setAdjusting((v) => !v)}>
+      {user?.role !== "owner" && !item.inactive && <Button variant="outline" onClick={() => setAdjusting((v) => !v)}>
         Record physical count
       </Button>}
       {adjusting && (
@@ -96,13 +97,13 @@ function HistoryForm({ id }: { id: string }) {
           <p className="text-xs text-muted-foreground">{needsApproval ? 'A lower count must be submitted by the storekeeper and approved by an administrator.' : 'Only the storekeeper can record a lower count; approval is currently off.'}</p><Button disabled={busy || !note.trim()}>Save count</Button>
         </form>
       )}
-      {correcting && <form className="space-y-3 rounded-xl border bg-muted/40 p-4" onSubmit={async e=>{e.preventDefault();setBusy(true);try{const result=await useRegister.getState().correctStockReceipt(correcting,correctedQty,correctionReason);toast.success(result.pending ? "Correction submitted for administrator approval" : "Receipt corrected; register updated");setCorrecting(null);setCorrectionReason("");}catch(error){toast.error((error as Error).message)}finally{setBusy(false)}}}>
-        <p className="text-sm font-medium">Correct receipt quantity</p><QuantityControl label="Correct quantity received" min={0} value={correctedQty} onChange={setCorrectedQty}/><Input required aria-label="Receipt correction reason" value={correctionReason} onChange={e=>setCorrectionReason(e.target.value)} placeholder="Reason for correction"/><p className="text-xs text-muted-foreground">The original entry stays in the register. A separate correction updates the current balance{needsApproval ? "; reductions require administrator approval" : ""}.</p><div className="flex gap-2"><Button disabled={busy || !correctionReason.trim()}>Save correction</Button><Button type="button" variant="outline" onClick={()=>setCorrecting(null)}>Cancel</Button></div>
+      {correcting && <form className="space-y-3 rounded-xl border bg-muted/40 p-4" onSubmit={async e=>{e.preventDefault();setBusy(true);try{const result=await useRegister.getState().correctStockReceipt(correcting,correctedQty,correctionReason,correctedReference);toast.success(result.pending ? "Correction submitted for administrator approval" : "Receipt corrected; register updated");setCorrecting(null);setCorrectionReason("");}catch(error){toast.error((error as Error).message)}finally{setBusy(false)}}}>
+        <p className="text-sm font-medium">Edit receipt details</p><Input aria-label="Receipt details or reference" value={correctedReference} onChange={e=>setCorrectedReference(e.target.value)} placeholder="Receipt details or reference"/><QuantityControl label="Correct quantity received" min={0} value={correctedQty} onChange={setCorrectedQty}/><Input required aria-label="Receipt correction reason" value={correctionReason} onChange={e=>setCorrectionReason(e.target.value)} placeholder="Reason for correction"/><p className="text-xs text-muted-foreground">The original entry stays in the register. A separate correction updates the current balance{needsApproval ? "; reductions require administrator approval" : ""}.</p><div className="flex gap-2"><Button disabled={busy || !correctionReason.trim()}>Save correction</Button><Button type="button" variant="outline" onClick={()=>setCorrecting(null)}>Cancel</Button></div>
       </form>}
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full min-w-[750px] text-left text-sm">
           <thead className="bg-muted/60 text-xs uppercase text-muted-foreground"><tr><th className="p-3">Date</th><th className="p-3">Details / reference</th><th className="p-3">Issued to</th><th className="p-3">Recorded by</th><th className="p-3 text-right">Received</th><th className="p-3 text-right">Issued / reduced</th><th className="p-3 text-right">Balance</th><th className="p-3">Action</th></tr></thead>
-          <tbody className="divide-y">{rows.map(m => <tr key={m.id}><td className="p-3 whitespace-nowrap">{formatDateTime(m.at)}</td><td className="p-3">{m.note || "Stock movement"}{m.slip && <div className="text-xs text-muted-foreground">{m.slip.number}</div>}</td><td className="p-3">{m.person ? `${m.person.name} · ${m.person.personnelNo}` : m.slipId ? "Employee unavailable" : "—"}</td><td className="p-3">{m.by || "—"}</td><td className="p-3 text-right tabular-nums text-emerald-700">{m.type === "in" ? m.qty : "—"}</td><td className="p-3 text-right tabular-nums text-orange-700">{m.type === "out" ? m.qty : "—"}</td><td className="p-3 text-right tabular-nums font-medium">{m.after}</td><td className="p-3">{user?.role === "store" && !item.inactive && m.type === "in" && !m.slipId && !m.correctionOf && !m.note?.startsWith("Physical count adjustment:") && <Button size="sm" variant="outline" onClick={()=>{setCorrecting(m.id);setCorrectedQty(moves.find(x=>x.correctionOf===m.id)?.correctionTo ?? m.qty);setCorrectionReason("")}}>Correct</Button>}</td></tr>)}</tbody>
+          <tbody className="divide-y">{rows.map(m => <tr key={m.id}><td className="p-3 whitespace-nowrap">{formatDateTime(m.at)}</td><td className="p-3">{m.reference ?? m.note ?? "Stock movement"}{m.slip && <div className="text-xs text-muted-foreground">{m.slip.number}</div>}</td><td className="p-3">{m.person ? `${m.person.name} · ${m.person.personnelNo}` : m.slipId ? "Employee unavailable" : "—"}</td><td className="p-3">{m.by || "—"}</td><td className="p-3 text-right tabular-nums text-emerald-700">{m.type === "in" ? m.qty : "—"}</td><td className="p-3 text-right tabular-nums text-orange-700">{m.type === "out" ? m.qty : "—"}</td><td className="p-3 text-right tabular-nums font-medium">{m.after}</td><td className="p-3">{["store","owner","admin"].includes(user?.role || "") && !item.inactive && m.type === "in" && !m.slipId && !m.correctionOf && !m.note?.startsWith("Physical count adjustment:") && <Button size="sm" variant="outline" onClick={()=>{setCorrecting(m.id);setCorrectedQty(moves.find(x=>x.correctionOf===m.id)?.correctionTo ?? m.qty);setCorrectedReference(m.reference ?? m.note ?? "");setCorrectionReason("")}}>Edit</Button>}</td></tr>)}</tbody>
         </table>
         {!moves.length && <p className="p-4 text-sm text-muted-foreground">No stock movements yet.</p>}
       </div>

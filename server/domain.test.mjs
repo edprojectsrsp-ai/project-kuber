@@ -94,10 +94,23 @@ test('receipt corrections preserve the register, adjust balance and honor reduct
  const d=sampleRegister(),i=d.items[0];d.slips=[];d.moves=[];i.qty=0;
  run(d,'receiveStock',[i.id,10,'Delivery']);const receipt=d.moves[0];
  assert.throws(()=>run(d,'correctStockReceipt',[receipt.id,9,'Typo'],employee),/storekeeper/);
- assert.throws(()=>run(d,'correctStockReceipt',[receipt.id,9,'Typo'],admin),/storekeeper/);
  run(d,'correctStockReceipt',[receipt.id,8,'Typo']);assert.equal(i.qty,8);assert.equal(receipt.qty,10);assert.equal(d.moves[0].correctionOf,receipt.id);
  d.settings.stockCorrectionApprovalRequired=true;const pending=run(d,'correctStockReceipt',[receipt.id,5,'Recount']);assert.equal(pending.pending,true);assert.equal(i.qty,8);
  run(d,'reviewStockCorrection',[d.stockCorrections[0].id,'approve'],{...admin,personId:'p_admin'});assert.equal(i.qty,5);assert.equal(d.moves[0].correctionTo,5);
  run(d,'correctStockReceipt',[receipt.id,7,'Found two']);assert.equal(i.qty,7);assert.equal(d.moves[0].type,'in');
  assert.throws(()=>run(d,'correctStockReceipt',[d.moves[0].id,1,'Invalid']),/Only stock receipts/);
+});
+
+
+test('stock numbers are unique and receipt reference and quantity corrections respect all three roles',()=>{
+ const d=sampleRegister();d.slips=[];d.moves=[];d.stockCorrections=[];const i=d.items[0];i.qty=0;
+ run(d,'updateItem',[i.id,{stockNo:'ST-123'}]);assert.equal(i.stockNo,'ST-123');
+ assert.throws(()=>run(d,'updateItem',[d.items[1].id,{stockNo:'st-123'}]),/Stock number already exists/);
+ run(d,'receiveStock',[i.id,10,'REF-1']);const receipt=d.moves[0];
+ const owner={personId:'owner1',name:'Owner',role:'owner'};
+ run(d,'correctStockReceipt',[receipt.id,10,'Reference typo','REF-2'],owner);assert.equal(receipt.reference,'REF-2');assert.equal(receipt.referenceHistory[0].from,'REF-1');
+ run(d,'correctStockReceipt',[receipt.id,8,'Quantity typo','REF-3'],admin);assert.equal(i.qty,8);assert.equal(receipt.reference,'REF-3');
+ d.settings.stockCorrectionApprovalRequired=true;run(d,'correctStockReceipt',[receipt.id,6,'Recount','REF-4'],owner);assert.equal(receipt.reference,'REF-3');assert.equal(i.qty,8);
+ run(d,'reviewStockCorrection',[d.stockCorrections[0].id,'approve'],{...admin,personId:'p_admin'});assert.equal(receipt.reference,'REF-4');assert.equal(i.qty,6);
+ assert.equal(visibleData(d,owner).moves.length,d.moves.length);
 });
