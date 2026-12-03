@@ -14,6 +14,7 @@ interface RegisterState extends RegisterData {
  retirePerson:(id:string,targets:Record<string,string>)=>Promise<void>;
  addAsset:(draft:AssetDraft)=>Promise<string>;updateAsset:(id:string,patch:Partial<AssetDraft>)=>Promise<void>;
  transferAsset:(id:string,to:string|null,note:string,storeLocation?:string)=>Promise<void>;auditAssign:(id:string,to:string|null,room:string,note?:string,keepExisting?:boolean)=>Promise<void>;swapAssets:(a:string,b:string,note:string)=>Promise<void>;
+ correctStockReceipt:(moveId:string,qty:number,reason:string)=>Promise<{pending:boolean}>;
  deactivateItem:(id:string)=>Promise<void>;reactivateItem:(id:string)=>Promise<void>;
  addItem:(draft:ItemDraft)=>Promise<string>;updateItem:(id:string,patch:Partial<ItemDraft>)=>Promise<void>;receiveStock:(id:string,qty:number,note:string)=>Promise<void>;adjustStock:(id:string,qty:number,note:string)=>Promise<{pending:boolean}>;reviewStockCorrection:(id:string,decision:'approve'|'reject')=>Promise<void>;
  createSlip:(input:{personId:string;purpose:string;lines:SlipLine[]})=>Promise<string>;
@@ -41,6 +42,7 @@ export const useRegister=create<RegisterState>(()=>({
  approveAssetRequest:(...args)=>mutate('approveAssetRequest',args),rejectAssetRequest:(...args)=>mutate('rejectAssetRequest',args),cancelAssetRequest:(...args)=>mutate('cancelAssetRequest',args),
  addPerson:(...args)=>mutate('addPerson',args),updatePerson:(...args)=>mutate('updatePerson',args),retirePerson:(...args)=>mutate('retirePerson',args),
  addAsset:(...args)=>mutate('addAsset',args),updateAsset:(...args)=>mutate('updateAsset',args),transferAsset:(...args)=>mutate('transferAsset',args),auditAssign:(...args)=>mutate('auditAssign',args),swapAssets:(...args)=>mutate('swapAssets',args),
+ correctStockReceipt:(...args)=>mutate('correctStockReceipt',args),
  deactivateItem:(...args)=>mutate('deactivateItem',args),reactivateItem:(...args)=>mutate('reactivateItem',args),
  addItem:(...args)=>mutate('addItem',args),updateItem:(...args)=>mutate('updateItem',args),receiveStock:(...args)=>mutate('receiveStock',args),adjustStock:(...args)=>mutate('adjustStock',args),reviewStockCorrection:(...args)=>mutate('reviewStockCorrection',args),
  updateSlip:(...args)=>mutate('updateSlip',args),addCatalogOption:(...args)=>mutate('addCatalogOption',args),updateRoom:(...args)=>mutate('updateRoom',args),

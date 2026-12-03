@@ -92,6 +92,8 @@ export interface StockMove {
   qty: number;
   slipId?: string;
   by?: string;
+  correctionOf?: string;
+  correctionTo?: number;
   note: string;
 }
 

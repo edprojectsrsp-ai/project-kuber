@@ -89,3 +89,15 @@ test('inventory deactivation retains history, requires zero stock and resolved r
  assert.throws(()=>run(d,'createSlip',[{personId:'p1',lines:[{itemId:i.id,qty:1}]}],employee),/deactivated/);
  run(d,'reactivateItem',[i.id]);run(d,'receiveStock',[i.id,3,'delivery']);assert.equal(i.qty,3);assert.equal(d.moves.length>=2,true);
 });
+
+test('receipt corrections preserve the register, adjust balance and honor reduction approval',()=>{
+ const d=sampleRegister(),i=d.items[0];d.slips=[];d.moves=[];i.qty=0;
+ run(d,'receiveStock',[i.id,10,'Delivery']);const receipt=d.moves[0];
+ assert.throws(()=>run(d,'correctStockReceipt',[receipt.id,9,'Typo'],employee),/storekeeper/);
+ assert.throws(()=>run(d,'correctStockReceipt',[receipt.id,9,'Typo'],admin),/storekeeper/);
+ run(d,'correctStockReceipt',[receipt.id,8,'Typo']);assert.equal(i.qty,8);assert.equal(receipt.qty,10);assert.equal(d.moves[0].correctionOf,receipt.id);
+ d.settings.stockCorrectionApprovalRequired=true;const pending=run(d,'correctStockReceipt',[receipt.id,5,'Recount']);assert.equal(pending.pending,true);assert.equal(i.qty,8);
+ run(d,'reviewStockCorrection',[d.stockCorrections[0].id,'approve'],{...admin,personId:'p_admin'});assert.equal(i.qty,5);assert.equal(d.moves[0].correctionTo,5);
+ run(d,'correctStockReceipt',[receipt.id,7,'Found two']);assert.equal(i.qty,7);assert.equal(d.moves[0].type,'in');
+ assert.throws(()=>run(d,'correctStockReceipt',[d.moves[0].id,1,'Invalid']),/Only stock receipts/);
+});
