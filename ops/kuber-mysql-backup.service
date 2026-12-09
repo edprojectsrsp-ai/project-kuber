@@ -1,0 +1,11 @@
+[Unit]
+Description=Kuber MySQL backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/kuber-mysql-backup.conf
+ExecStart=/usr/local/sbin/kuber-mysql-backup
+UMask=0077
+TimeoutStartSec=10min

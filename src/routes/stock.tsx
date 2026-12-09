@@ -2,7 +2,7 @@ import { CustomFields, CustomFieldSummary, useBuiltinVisibility } from '@/compon
 import { StockHistory } from "@/components/stock-history";
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { ArrowUpDown, History, Info, LayoutGrid, List, PackagePlus, PackageSearch, Pencil, Plus, Power, RotateCcw } from "lucide-react";
+import { ArrowUpDown, FolderTree, History, Info, LayoutGrid, List, PackagePlus, PackageSearch, Pencil, Plus, Power, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/lib/session";
 import { useRegister } from "@/lib/store/use-register";
@@ -49,6 +49,13 @@ const LEVELS: Record<StockLevel, { label: string; pill: string; bar: string; dot
   low: { label: "Low stock", pill: "border-orange-200 bg-orange-50 text-orange-700", bar: "bg-orange-400", dot: "bg-orange-400" },
   healthy: { label: "Healthy", pill: "border-emerald-200 bg-emerald-50 text-emerald-700", bar: "bg-emerald-500", dot: "bg-emerald-500" },
 };
+const INVENTORY_VIEWS = {
+  grid: { label: "Card view", icon: LayoutGrid },
+  list: { label: "List view", icon: List },
+  category: { label: "Category view", icon: FolderTree },
+} as const;
+type InventoryView = keyof typeof INVENTORY_VIEWS;
+
 const FILTERS = [
   ["all", "All", ""],
   ["low", "Needs restock", "bg-orange-400"],
@@ -89,15 +96,17 @@ function StockPage() {
   const owner = user.role === 'owner';
   const staff = (user.role !== 'employee' && user.role !== 'owner');
   const items = useRegister((s) => s.items);
+  const configuredCategories = useRegister((s) => s.catalogs?.categories);
   const corrections = useRegister(s => s.stockCorrections ?? NO_CORRECTIONS);
   const reviewCorrection = useRegister(s => s.reviewStockCorrection);
   const [reviewing, setReviewing] = useState<string | null>(null);
   const { filter } = Route.useSearch();
   const navigate = useNavigate();
   const [q, setQ] = useState(""),
-    [view, setView] = useState<"grid" | "list">(() =>
-      localStorage.getItem("kuber-inventory-view") === "list" ? "list" : "grid",
-    ),
+    [view, setView] = useState<InventoryView>(() => {
+      const saved = localStorage.getItem("kuber-inventory-view");
+      return saved === "list" || saved === "category" ? saved : "grid";
+    }),
     [sort, setSort] = useState<SortKey>(() => {
       const saved = localStorage.getItem("kuber-inventory-sort");
       return saved && saved in SORTS ? (saved as SortKey) : "name";
@@ -121,6 +130,26 @@ function StockPage() {
           ? available(b) - available(a) || a.name.localeCompare(b.name)
           : a.name.localeCompare(b.name),
     );
+  const categories = new Map<string, { label: string; items: InventoryItem[] }>();
+  if (view === "category") {
+    for (const category of configuredCategories ?? []) {
+      const label = category.trim();
+      if (label && !categories.has(label.toLowerCase())) {
+        categories.set(label.toLowerCase(), { label, items: [] });
+      }
+    }
+    for (const item of filtered) {
+      const label = item.category?.trim() || "Uncategorized";
+      const key = label.toLowerCase();
+      const group = categories.get(key);
+      if (group) group.items.push(item);
+      else categories.set(key, { label, items: [item] });
+    }
+  }
+  const groups = view === "category"
+    ? [...categories].sort(([, a], [, b]) => a.label.localeCompare(b.label))
+    : [["all", { label: "", items: filtered }]] as const;
+
   const setFilter = (key: string) =>
     void navigate({ to: "/stock", search: { filter: key === "all" ? undefined : key } });
   const clear = () => {
@@ -194,23 +223,27 @@ function StockPage() {
           </SelectContent>
         </Select>
         <div className="flex gap-1 rounded-xl border bg-card p-1" role="group" aria-label="Layout">
-          {(["grid", "list"] as const).map((v) => (
-            <Button
-              key={v}
-              aria-label={v === "grid" ? "Card view" : "List view"}
-              title={v === "grid" ? "Card view" : "List view"}
-              aria-pressed={view === v}
-              size="icon"
-              variant={view === v ? "secondary" : "ghost"}
-              className="size-9"
-              onClick={() => {
-                setView(v);
-                localStorage.setItem("kuber-inventory-view", v);
-              }}
-            >
-              {v === "grid" ? <LayoutGrid className="size-4" /> : <List className="size-4" />}
-            </Button>
-          ))}
+          {(Object.keys(INVENTORY_VIEWS) as InventoryView[]).map((v) => {
+            const { label, icon: Icon } = INVENTORY_VIEWS[v];
+            return (
+              <Button
+                key={v}
+                aria-label={label}
+                title={label}
+                aria-pressed={view === v}
+                size={v === "category" ? "sm" : "icon"}
+                variant={view === v ? "secondary" : "ghost"}
+                className={v === "category" ? "h-9 px-2.5" : "size-9"}
+                onClick={() => {
+                  setView(v);
+                  localStorage.setItem("kuber-inventory-view", v);
+                }}
+              >
+                <Icon className="size-4" />
+                {v === "category" && "Categories"}
+              </Button>
+            );
+          })}
         </div>
       </div>
       {staff && <div className="flex gap-2"><Button variant={!showInactive ? "secondary" : "outline"} onClick={()=>{setShowInactive(false);setFilter("all")}}>Active items</Button><Button variant={showInactive ? "secondary" : "outline"} onClick={()=>{setShowInactive(true);setFilter("all")}}>Deactivated ({items.filter(i=>i.inactive).length})</Button></div>}
@@ -241,7 +274,7 @@ function StockPage() {
           <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-red-600" />0</span>
         </span>
       </div>
-      {!filtered.length ? (
+      {!filtered.length && (view !== "category" || groups.length === 0) ? (
         <EmptyState
           icon={PackageSearch}
           title="No materials match"
@@ -290,42 +323,68 @@ function StockPage() {
           })}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
-          <div className={"hidden gap-4 border-b bg-muted/60 px-4 py-2.5 text-xs font-medium tracking-wide text-muted-foreground uppercase sm:grid " + ((staff || owner) ? "sm:grid-cols-[minmax(0,1fr)_10rem_8rem_8.5rem]" : "sm:grid-cols-[minmax(0,1fr)_10rem_8rem]")}>
-            <span>Item</span>
-            <span>Available</span>
-            <span>Status</span>
-            {staff && <span className="sr-only">Actions</span>}
-          </div>
-          <ul className="divide-y">
-            {filtered.map((i) => {
-              const n = available(i);
-              return (
-                <li
-                  key={i.id}
-                  className={"grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 transition hover:bg-muted/40 " + ((staff || owner) ? "sm:grid-cols-[minmax(0,1fr)_10rem_8rem_8.5rem]" : "sm:grid-cols-[minmax(0,1fr)_10rem_8rem]")}
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <ItemIcon name={i.name} icon={i.icon} badge className="size-9" />
-                    <div className="min-w-0">
-                      <p className="item-description text-sm leading-snug font-medium">{i.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">{i.make || "Generic"} · {i.category}{i.stockNo ? ` · Stock no. ${i.stockNo}` : ""}</p>
-                      <CustomFieldSummary entity="inventory" kind={i.category} value={i.customFields}/>
-                    </div>
+        <div className="space-y-4">
+          {groups.map(([key, group]) => {
+            const rows = group.items.length === 0 ? (
+              <p className="border-t px-4 py-5 text-sm text-muted-foreground">
+                {query || filter ? "No items match the current filters." : "No items in this category."}
+              </p>
+            ) : (
+              <>
+                  <div className={"hidden gap-4 border-b bg-muted/60 px-4 py-2.5 text-xs font-medium tracking-wide text-muted-foreground uppercase sm:grid " + ((staff || owner) ? "sm:grid-cols-[minmax(0,1fr)_10rem_8rem_8.5rem]" : "sm:grid-cols-[minmax(0,1fr)_10rem_8rem]")}>
+                    <span>Item</span>
+                    <span>Available</span>
+                    <span>Status</span>
+                    {staff && <span className="sr-only">Actions</span>}
                   </div>
-                  <div className="text-right sm:text-left">
-                    <p className={"text-sm font-semibold tabular-nums" + (n <= 0 ? " text-red-700" : "")}>
-                      {n} <span className="font-normal text-muted-foreground">{i.unit}</span>
-                      {(i.reservedQty ?? 0) > 0 && <span className="ml-1 text-xs font-normal text-muted-foreground">({i.reservedQty} reserved)</span>}
-                    </p>
-                    <StockMeter n={n} className="mt-1.5 ml-auto w-20 sm:ml-0 sm:w-28" />
-                  </div>
-                  <div className="hidden sm:block"><StockPill n={n} /></div>
-                  {(staff || owner) && <div className="col-span-2 -mt-1 flex gap-1 pl-12 sm:col-span-1 sm:mt-0 sm:justify-end sm:pl-0">{actions(i, true)}</div>}
-                </li>
-              );
-            })}
-          </ul>
+                  <ul className="divide-y">
+                    {group.items.map((i) => {
+                      const n = available(i);
+                      return (
+                        <li
+                          key={i.id}
+                          className={"grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 transition hover:bg-muted/40 " + ((staff || owner) ? "sm:grid-cols-[minmax(0,1fr)_10rem_8rem_8.5rem]" : "sm:grid-cols-[minmax(0,1fr)_10rem_8rem]")}
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <ItemIcon name={i.name} icon={i.icon} badge className="size-9" />
+                            <div className="min-w-0">
+                              <p className="item-description text-sm leading-snug font-medium">{i.name}</p>
+                              <p className="truncate text-xs text-muted-foreground">{i.make || "Generic"} · {i.category}{i.stockNo ? ` · Stock no. ${i.stockNo}` : ""}</p>
+                              <CustomFieldSummary entity="inventory" kind={i.category} value={i.customFields}/>
+                            </div>
+                          </div>
+                          <div className="text-right sm:text-left">
+                            <p className={"text-sm font-semibold tabular-nums" + (n <= 0 ? " text-red-700" : "")}>
+                              {n} <span className="font-normal text-muted-foreground">{i.unit}</span>
+                              {(i.reservedQty ?? 0) > 0 && <span className="ml-1 text-xs font-normal text-muted-foreground">({i.reservedQty} reserved)</span>}
+                            </p>
+                            <StockMeter n={n} className="mt-1.5 ml-auto w-20 sm:ml-0 sm:w-28" />
+                          </div>
+                          <div className="hidden sm:block"><StockPill n={n} /></div>
+                          {(staff || owner) && <div className="col-span-2 -mt-1 flex gap-1 pl-12 sm:col-span-1 sm:mt-0 sm:justify-end sm:pl-0">{actions(i, true)}</div>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+              </>
+            );
+
+            if (!group.label) {
+              return <div key={key} className="overflow-hidden rounded-2xl border bg-card shadow-sm">{rows}</div>;
+            }
+
+            return (
+              <details key={key} className="overflow-hidden rounded-2xl border bg-card shadow-sm">
+                <summary className="cursor-pointer px-4 py-3 font-semibold hover:bg-muted/40">
+                  <span className="ml-2">{group.label}</span>
+                  <span className="float-right text-xs leading-6 font-normal text-muted-foreground">
+                    {group.items.length} {group.items.length === 1 ? "item" : "items"}
+                  </span>
+                </summary>
+                {rows}
+              </details>
+            );
+          })}
         </div>
       )}
       <Dialog

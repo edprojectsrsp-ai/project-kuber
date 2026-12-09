@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly Kuber MySQL backup
+
+[Timer]
+OnCalendar=*-*-* 02:15:00 Asia/Kolkata
+Persistent=true
+
+[Install]
+WantedBy=timers.target
