@@ -66,6 +66,7 @@ export function CatalogSelect({
   onChange,
   label,
   allowCreate = true,
+  allowUnavailable = false,
   disabled = false,
 }: {
   kind: string;
@@ -73,6 +74,7 @@ export function CatalogSelect({
   onChange: (v: string) => void;
   label: string;
   allowCreate?: boolean;
+  allowUnavailable?: boolean;
   disabled?: boolean;
 }) {
   const options = useRegister((s) => s.catalogs?.[kind] || []),
@@ -95,7 +97,7 @@ export function CatalogSelect({
         }}
       >
         <option value="">Select {label.toLowerCase()}</option>
-        {[...new Set([...options, value].filter(Boolean))].map((v) => (
+        {[...new Set([...(allowUnavailable ? ["Not available"] : []), ...(kind === "serials" ? ["Not applicable"] : []), ...options, value].filter(Boolean))].map((v) => (
           <option key={v} value={v}>
             {v}
           </option>

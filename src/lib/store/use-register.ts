@@ -7,6 +7,7 @@ interface RegisterState extends RegisterData {
  revision:number;syncError:string|null;
  saveFormField:(draft:object)=>Promise<string>;saveBuiltinVisibility:(draft:{entity:'asset'|'inventory';kind:string;key:string;visible:boolean})=>Promise<void>;
  deactivateAsset:(id:string,reason:string)=>Promise<void>;reactivateAsset:(id:string,reason:string)=>Promise<void>;
+ saveAssetChange:(draft:{approvalRequired:boolean;requestId?:string;assetId:string;toHolderId:string|null;room:string;requestType:string;reason:string;replacementId?:string;storeNote?:string})=>Promise<string>;
  requestAssetChange:(draft:{assetId:string;toHolderId:string|null;room:string;requestType:string;reason:string})=>Promise<string>;
  prepareAssetRequest:(id:string,draft:{toHolderId:string|null;room:string;storeNote:string;replacementId?:string})=>Promise<void>;
  approveAssetRequest:(id:string,note:string)=>Promise<void>;rejectAssetRequest:(id:string,note:string)=>Promise<void>;cancelAssetRequest:(id:string)=>Promise<void>;
@@ -38,7 +39,7 @@ export const useRegister=create<RegisterState>(()=>({
  ...empty,revision:0,syncError:null,
  saveFormField:(...args)=>mutate('saveFormField',args),saveBuiltinVisibility:(...args)=>mutate('saveBuiltinVisibility',args),
  deactivateAsset:(...args)=>mutate('deactivateAsset',args),reactivateAsset:(...args)=>mutate('reactivateAsset',args),
- requestAssetChange:(...args)=>mutate('requestAssetChange',args),prepareAssetRequest:(...args)=>mutate('prepareAssetRequest',args),
+ saveAssetChange:(...args)=>mutate('saveAssetChange',args),requestAssetChange:(...args)=>mutate('requestAssetChange',args),prepareAssetRequest:(...args)=>mutate('prepareAssetRequest',args),
  approveAssetRequest:(...args)=>mutate('approveAssetRequest',args),rejectAssetRequest:(...args)=>mutate('rejectAssetRequest',args),cancelAssetRequest:(...args)=>mutate('cancelAssetRequest',args),
  addPerson:(...args)=>mutate('addPerson',args),updatePerson:(...args)=>mutate('updatePerson',args),retirePerson:(...args)=>mutate('retirePerson',args),
  addAsset:(...args)=>mutate('addAsset',args),updateAsset:(...args)=>mutate('updateAsset',args),transferAsset:(...args)=>mutate('transferAsset',args),auditAssign:(...args)=>mutate('auditAssign',args),swapAssets:(...args)=>mutate('swapAssets',args),

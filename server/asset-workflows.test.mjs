@@ -234,3 +234,54 @@ test('holder room changes follow all assets and stale recipient changes need pre
   act(data,incharge,'approveAssetRequest',request,'Checked');assert.equal(a.location,'202');
   assert.throws(()=>act(data,incharge,'updateAsset',a.id,{location:'Another room'}),/person’s room/);
 });
+
+test('old assets get distinct temporary references and can be identified after allocation', () => {
+ const data = sampleRegister();
+ const draft = {kind:'Chair',temporaryAssetNo:true,asr:'Not available',serialNo:'Not available',location:'R-14'};
+ const first = act(data,store,'addAsset',draft);
+ const second = act(data,store,'addAsset',{...draft,holderId:'p1'});
+ const asset = data.assets.find(row => row.id === second);
+ assert.notEqual(asset.assetNo,data.assets.find(row => row.id === first).assetNo);
+ const reference = asset.assetNo;
+ act(data,store,'updateAsset',second,{...draft,assetNo:'Not available',location:asset.location});
+ assert.equal(asset.assetNo,reference);
+ act(data,store,'updateAsset',second,{temporaryAssetNo:false,assetNo:'CHAIR-014',asr:'ASR-5',serialNo:'S-14'});
+ assert.equal(asset.assetNo,'CHAIR-014');
+ assert.equal(asset.temporaryAssetNo,false);
+ assert.equal(asset.holderId,'p1');
+});
+
+for (const role of ['store','owner','admin']) {
+ test(role + ' can enter successive assets for one holder or room and correct them', () => {
+  const data = sampleRegister();
+  const actor = {...store, role};
+  act(data,actor,'updateRoom','p1','Room 14');
+  for (const holderId of ['p1','p1',null,null]) {
+   const id = act(data,actor,'addAsset',{temporaryAssetNo:true,kind:'Chair',holderId,location:'Room 14'});
+   act(data,actor,'updateAsset',id,{notes:'Checked'});
+   const saved = visibleData(data,actor).assets.find(asset => asset.id === id);
+   assert.equal(saved.holderId,holderId);
+   assert.equal(saved.location,'Room 14');
+   assert.equal(saved.notes,'Checked');
+  }
+ });
+}
+
+for (const approvalRequired of [false,true]) {
+ test('storekeeper replacement follows approval setting ' + approvalRequired, () => {
+  const data=sampleRegister();
+  data.settings.assetApprovalRequired=approvalRequired;
+  const original=act(data,store,'addAsset',{kind:'Chair',assetNo:'CHAIR-OLD',holderId:'p1'});
+  const spare=act(data,store,'addAsset',{kind:'Chair',assetNo:'CHAIR-SPARE'});
+  const draft={approvalRequired,assetId:original,toHolderId:'p1',room:'',requestType:'Change of asset',reason:'Replace damaged chair',replacementId:spare};
+  const id=act(data,store,'saveAssetChange',draft);
+  const request=data.assetRequests.find(row=>row.id===id);
+  assert.equal(request.status,approvalRequired?'pending-approval':'saved');
+  if(approvalRequired){
+   assert.equal(data.assets.find(row=>row.id===original).holderId,'p1');
+   act(data,incharge,'approveAssetRequest',id,'Verified');
+  }
+  assert.equal(data.assets.find(row=>row.id===original).holderId,null);
+  assert.equal(data.assets.find(row=>row.id===spare).holderId,'p1');
+ });
+}

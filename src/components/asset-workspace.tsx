@@ -1,3 +1,5 @@
+import { SerialMatches } from "./serial-matches";
+import { confirmRoomChange } from "@/lib/confirm-room-change";
 import { useMemo, useState, type DragEvent } from 'react';
 import { ArrowLeftRight, Check, GripVertical, Pencil, Plus, Search, X, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -13,14 +15,24 @@ import { useSession } from '@/lib/session';
 import { isActiveAsset } from '@/lib/store/asset-status';
 import type { Asset, Person } from '@/lib/store/types';
 
+import { askText } from '@/components/text-prompt';
+
 const dragType = 'application/x-kuber-asset';
 
 /** One shared board: the server remains responsible for custody and approval rules. */
 export function AssetWorkspace({ onAdd, onOpen }: { onAdd: (person?: Person) => void; onOpen: (asset: Asset) => void }) {
+  const updateRoom = useRegister(s => s.updateRoom);
+  async function editRoom(person: Person) {
+    const room = await askText("Room number for " + person.name + " and their assigned assets", person.room || "");
+    if (room === null || !confirmRoomChange(person, room)) return;
+    try {
+      await updateRoom(person.id, room.trim());
+      toast.success("Employee and assigned asset rooms updated");
+    } catch (error) { toast.error((error as Error).message); }
+  }
   const assets = useRegister(s => s.assets);
   const people = useRegister(s => s.people);
   const requests = useRegister(s => s.assetRequests || []);
-  const user = useSession(s => s.user)!;
   const approvalRequired = useRegister(s => s.settings.assetApprovalRequired === true);
   const [query, setQuery] = useState('');
   const [assetQuery, setAssetQuery] = useState('');
@@ -48,11 +60,11 @@ export function AssetWorkspace({ onAdd, onOpen }: { onAdd: (person?: Person) => 
     if (id) beginMove(id, personId);
   };
   const device = (a: Asset) => <WorkspaceAsset key={a.id} asset={a} pending={pending.has(a.id)} selected={selected === a.id}
-    onSelect={() => setSelected(selected === a.id ? null : a.id)} onOpen={() => onOpen(a)} />;
+    onSelect={() => setSelected(selected === a.id ? null : a.id)} onOpen={onOpen} />;
 
   return <section className="space-y-4" aria-label="Asset allocation workspace">
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-4">
-      <div><h2 className="font-semibold">Allocation workspace</h2><p className="text-sm text-muted-foreground">Drag a device onto an employee, or select it and choose Assign here. {user.role === 'admin' || !approvalRequired ? 'Review each move before saving.' : 'Allocation changes require independent approval.'}</p></div>
+      <div><h2 className="font-semibold">Allocation workspace</h2><p className="text-sm text-muted-foreground">Drag a device onto an employee, or select it and choose Assign here. {!approvalRequired ? 'Review each move before saving.' : 'Allocation changes require independent approval.'}</p></div>
       <span className="text-sm text-muted-foreground">{people.filter(p => p.status === 'active' && p.id !== 'p_admin').length} employees · {active.length} active assets</span>
     </div>
     {selected && <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3 text-sm"><span><strong>{assets.find(a => a.id === selected)?.assetNo}</strong> selected. Choose an employee or return it to the store.</span><Button size="sm" variant="outline" onClick={() => setSelected(null)}>Cancel selection</Button></div>}
@@ -76,7 +88,7 @@ export function AssetWorkspace({ onAdd, onOpen }: { onAdd: (person?: Person) => 
             return <article key={p.id} className={'min-w-0 rounded-2xl border bg-card p-4 transition-colors ' + (over === p.id ? 'border-primary bg-primary/5 ring-2 ring-primary/30' : '')}
               onDragOver={e => { if (e.dataTransfer.types.includes(dragType)) { e.preventDefault(); setOver(p.id); } }} onDragLeave={() => setOver(null)} onDrop={e => drop(e, p.id)}>
               <header className="flex items-start gap-3"><PersonAvatar name={p.name} className="size-10 shrink-0"/><div className="min-w-0 flex-1"><h3 className="font-semibold">{p.name}</h3><p className="text-xs text-muted-foreground">{p.personnelNo} · {p.designation}</p><p className="mt-1 text-xs text-muted-foreground">Room {p.room || 'not set'}{p.roomName ? ` · ${p.roomName}` : ''} · {total} assets</p></div></header>
-              <div className="mt-3 flex flex-wrap gap-1.5"><Button size="sm" variant={selected ? 'default' : 'outline'} onClick={() => selected ? beginMove(selected, p.id) : setChooser(p)}><Plus />{selected ? 'Assign here' : 'Assign asset'}</Button><Button size="sm" variant="ghost" onClick={() => onAdd(p)}>New asset</Button></div>
+              <div className="mt-3 flex flex-wrap gap-1.5"><Button size="sm" variant={selected ? 'default' : 'outline'} onClick={() => selected ? beginMove(selected, p.id) : setChooser(p)}><Plus />{selected ? 'Assign here' : 'Assign asset'}</Button><Button size="sm" variant="ghost" onClick={() => onAdd(p)}>New asset</Button><Button size="sm" variant="ghost" onClick={() => void editRoom(p)}>Edit room</Button></div>
               <div className="mt-3 space-y-2">{owned.map(device)}{!owned.length && <p className="rounded-xl border border-dashed p-5 text-center text-xs text-muted-foreground">{total ? 'No assets match the equipment filter.' : 'No assets assigned. Drop a device here.'}</p>}</div>
             </article>;
           })}
@@ -89,7 +101,8 @@ export function AssetWorkspace({ onAdd, onOpen }: { onAdd: (person?: Person) => 
   </section>;
 }
 
-function WorkspaceAsset({ asset: a, pending, selected, onSelect, onOpen }: { asset: Asset; pending: boolean; selected: boolean; onSelect: () => void; onOpen: () => void }) {
+function WorkspaceAsset({ asset: a, pending, selected, onSelect, onOpen }: { asset: Asset; pending: boolean; selected: boolean; onSelect: () => void; onOpen: (asset: Asset) => void }) {
+  const [serial, setSerial] = useState(a.serialNo || "");
   const [editing, setEditing] = useState(false);
   const [customFields, setCustomFields] = useState<Record<string,string>>(a.customFields || {});
   const [lifecycle, setLifecycle] = useState(false);
@@ -98,22 +111,22 @@ function WorkspaceAsset({ asset: a, pending, selected, onSelect, onOpen }: { ass
   const show = useBuiltinVisibility('asset', a.kind);
   return <div className={'rounded-xl border p-2.5 ' + (selected ? 'border-primary bg-primary/5' : 'bg-background')}
     draggable={!editing && !pending} onDragStart={e => { e.dataTransfer.setData(dragType, a.id); e.dataTransfer.effectAllowed = 'move'; }}>
-    <div className="flex items-start gap-2"><GripVertical aria-hidden className="mt-2 size-3 shrink-0 cursor-grab text-muted-foreground"/><ItemIcon name={a.kind} badge className="size-8 shrink-0"/><button type="button" className="min-w-0 flex-1 text-left" onClick={onOpen}><strong className="block break-words font-mono text-xs">{a.assetNo}</strong><span className="block text-xs text-muted-foreground">{a.kind} · {a.make} {a.model}</span><span className="block text-xs text-muted-foreground">Room {a.location || 'not set'}</span></button></div>
+    <div className="flex items-start gap-2"><GripVertical aria-hidden className="mt-2 size-3 shrink-0 cursor-grab text-muted-foreground"/><ItemIcon name={a.kind} badge className="size-8 shrink-0"/><button type="button" className="min-w-0 flex-1 text-left" onClick={() => onOpen(a)}><strong className="block break-words font-mono text-xs">{a.assetNo}</strong><span className="block text-xs text-muted-foreground">{a.kind} · {a.make} {a.model}</span><span className="block text-xs text-muted-foreground">Room {a.location || 'not set'}</span></button></div>
     {pending && <p className="mt-2 text-xs text-amber-700">Allocation change awaiting approval</p>}
-    <div className="mt-2 flex flex-wrap gap-1"><Button size="sm" variant={selected ? 'secondary' : 'ghost'} disabled={pending} onClick={onSelect}><ArrowLeftRight className="size-3"/>{selected ? 'Selected' : 'Move'}</Button><Button size="sm" variant="ghost" onClick={() => {setCustomFields(a.customFields || {});setEditing(!editing)}} aria-label={'Edit inline ' + a.assetNo}><Pencil className="size-3"/>Edit</Button><Button size="sm" variant="ghost" onClick={() => setLifecycle(true)} aria-label={"Delete " + a.assetNo}><Trash2 className="size-3"/>Delete</Button></div>
+    <div className="mt-2 flex flex-wrap gap-1"><Button size="sm" variant={selected ? 'secondary' : 'ghost'} disabled={pending} onClick={onSelect}><ArrowLeftRight className="size-3"/>{selected ? 'Selected' : 'Move'}</Button><Button size="sm" variant="ghost" onClick={() => {setSerial(a.serialNo || "");setCustomFields(a.customFields || {});setEditing(!editing)}} aria-label={'Edit inline ' + a.assetNo}><Pencil className="size-3"/>Edit</Button><Button size="sm" variant="ghost" onClick={() => setLifecycle(true)} aria-label={"Delete " + a.assetNo}><Trash2 className="size-3"/>Delete</Button></div>
     {lifecycle && <AssetLifecycleDialog asset={a} onClose={() => setLifecycle(false)}/>}
     {editing && <form className="mt-2 space-y-2 border-t pt-3" onSubmit={async e => {
       e.preventDefault(); const form = new FormData(e.currentTarget); setBusy(true);
       try { await update(a.id, {...Object.fromEntries(['make','model','serialNo','asr','notes'].filter(k=>form.has(k)).map(k => [k, String(form.get(k) || '').trim()])),customFields}); setEditing(false); toast.success(a.assetNo + ' updated'); }
       catch (error) { toast.error((error as Error).message); } finally { setBusy(false); }
-    }}><p className="text-xs text-muted-foreground">Asset identity stays fixed. Update the person’s room to move all their assets.</p>{[['make','Make'],['model','Description / model'],['serialNo','Serial number'],['asr','ASR'],['notes','Remarks']].filter(([key])=>show(key)).map(([key,label]) => <label key={key} className="block text-xs">{label}<Input name={key} defaultValue={String(a[key as keyof Asset] || '')} maxLength={2000}/></label>)}<CustomFields entity="asset" kind={a.kind} value={customFields} onChange={setCustomFields}/><div className="flex gap-1"><Button size="sm" disabled={busy} type="submit"><Check/>Save</Button><Button size="sm" disabled={busy} variant="ghost" onClick={() => setEditing(false)} type="button"><X/>Cancel</Button></div></form>}
+    }}><p className="text-xs text-muted-foreground">Asset identity stays fixed. Update the person’s room to move all their assets.</p>{[['make','Make'],['model','Description / model'],['serialNo','Serial number'],['asr','ASR'],['notes','Remarks']].filter(([key])=>show(key)).map(([key,label]) => <label key={key} className="block text-xs">{label}<Input name={key} onChange={key === "serialNo" ? event => setSerial(event.target.value) : undefined} defaultValue={String(a[key as keyof Asset] || '')} maxLength={2000}/></label>)}{show("serialNo") && <SerialMatches serial={serial} assetId={a.id} onOpen={onOpen}/>}<CustomFields entity="asset" kind={a.kind} value={customFields} onChange={setCustomFields}/><div className="flex gap-1"><Button size="sm" disabled={busy} type="submit"><Check/>Save</Button><Button size="sm" disabled={busy} variant="ghost" onClick={() => setEditing(false)} type="button"><X/>Cancel</Button></div></form>}
   </div>;
 }
 
 function WorkspaceMove({ assetId, personId, onClose }: { assetId: string; personId: string | null; onClose: () => void }) {
   const state = useRegister();
   const admin = useSession(s => s.user?.role === 'admin');
-  const direct = admin || state.settings.assetApprovalRequired !== true;
+  const direct = state.settings.assetApprovalRequired !== true;
   const asset = state.assets.find(a => a.id === assetId)!;
   const person = state.people.find(p => p.id === personId);
   const [room, setRoom] = useState(personId ? (person?.room || '') : 'Store');
@@ -135,7 +148,7 @@ function WorkspaceMove({ assetId, personId, onClose }: { assetId: string; person
       try {
         if (direct && resolution === 'swap') await state.swapAssets(assetId, occupied[0].id, note.trim());
         else if (direct) await state.auditAssign(assetId, personId, room.trim(), note.trim(), resolution === 'keep');
-        else await state.requestAssetChange({ assetId, toHolderId: personId, room: room.trim(), reason: note.trim(), requestType: personId ? 'Transfer' : 'Return to store' });
+        else await state.saveAssetChange({ approvalRequired:true, assetId, toHolderId: personId, room: room.trim(), reason: note.trim(), requestType: personId ? 'Transfer' : 'Return to store' });
         toast.success(direct ? 'Allocation saved' : 'Submitted for independent approval'); onClose();
       } catch (error) { toast.error((error as Error).message); } finally { setBusy(false); }
     }}>{busy ? 'Saving…' : direct ? 'Confirm allocation' : 'Submit for approval'}</Button></div>

@@ -14,6 +14,7 @@ export function SlipStatusBadge({ status }: { status: SlipStatus }) {
 }
 
 const ASSET_REQUEST_BADGE: Record<AssetRequest["status"], { label: string; variant: "open" | "issued" | "closed" | "danger" | "cancelled" }> = {
+  saved: { label: "Saved", variant: "closed" },
   requested: { label: "Requested", variant: "open" },
   "pending-approval": { label: "Awaiting approval", variant: "issued" },
   approved: { label: "Approved", variant: "closed" },

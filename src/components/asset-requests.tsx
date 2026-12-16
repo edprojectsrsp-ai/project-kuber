@@ -1,6 +1,6 @@
 import { isActiveAsset } from '@/lib/store/asset-status';
 import { useState } from 'react';
-import { ArrowLeftRight, Ban, CircleCheck, ClipboardCheck, Pencil, Send, X } from 'lucide-react';
+import { ArrowLeftRight, Ban, CircleCheck, ClipboardCheck, Pencil, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSession } from '@/lib/session';
 import { useRegister } from '@/lib/store/use-register';
@@ -18,7 +18,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 export function AssetRequests() {
   const user = useSession(s => s.user)!;
   const register = useRegister();
-  const store = (user.role !== 'employee' && user.role !== 'owner');
+  const store = user.role !== 'employee';
+  const approval = register.settings.assetApprovalRequired === true;
   const incharge = user.role === 'admin' || register.settings.storeInchargeId === user.personId;
   const requests = register.assetRequests || [];
   const people = register.assetRecipients || register.people.filter(p => p.status === 'active' && p.id !== 'p_admin');
@@ -52,7 +53,7 @@ export function AssetRequests() {
   return <section className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-lg font-semibold">Asset change requests</h2>
-        <p className="text-sm text-muted-foreground">{pending.length} pending · Store prepares changes and the in-charge approves them.</p></div>
+        <p className="text-sm text-muted-foreground">{pending.length} pending · {approval ? 'The in-charge reviews changes.' : 'Store staff save changes directly.'}</p></div>
       <Button variant="outline" onClick={() => begin()}><ArrowLeftRight /> Contact store / Request asset change</Button>
     </div>
     {requests.length === 0 && <p className="text-sm text-muted-foreground">No asset change requests.</p>}
@@ -71,7 +72,7 @@ export function AssetRequests() {
         <p className="text-xs text-muted-foreground">{formatDateTime(request.createdAt)}</p>
         <div className="flex flex-wrap gap-2">
           {store && ['requested','pending-approval'].includes(request.status) && <Button size="sm" variant="outline" onClick={() => begin(request)}><Pencil /> Prepare / amend</Button>}
-          {incharge && request.status === 'pending-approval' && request.preparedBy !== user.personId && request.requesterId !== user.personId &&
+          {approval && incharge && request.status === 'pending-approval' && request.preparedBy !== user.personId && request.requesterId !== user.personId &&
             <Button size="sm" onClick={() => { setReview(request); setReviewNote(''); }}><ClipboardCheck /> Review for approval</Button>}
           {(store || request.requesterId === user.personId) && ['requested','pending-approval'].includes(request.status) &&
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => perform(() => register.cancelAssetRequest(request.id), 'Request cancelled')}><Ban /> Cancel request</Button>}
@@ -80,7 +81,7 @@ export function AssetRequests() {
     </div>
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
       <DialogHeader><DialogTitle>{editing ? 'Prepare asset change' : 'Request asset change'}</DialogTitle>
-        <DialogDescription>Specify the asset and recipient. Allocated assets follow the recipient’s room; a separate in-charge approves changes.</DialogDescription></DialogHeader>
+        <DialogDescription>Specify the asset and recipient. {approval ? 'An independent approver reviews changes.' : 'Store staff can save changes immediately.'}</DialogDescription></DialogHeader>
       <div className="space-y-4">
         <Field label="Asset"><select aria-label="Asset for change" className="h-10 w-full rounded-lg border bg-background px-3" value={assetId} disabled={!!editing} onChange={event => {
           setAssetId(event.target.value); const asset = assets.find(a => a.id === event.target.value);
@@ -99,9 +100,10 @@ export function AssetRequests() {
         <Field label={editing ? 'Store remarks' : 'Remarks / reason'}><Textarea aria-label="Asset change remarks" value={remarks} onChange={event => setRemarks(event.target.value)}/></Field>
       </div>
       <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Close</Button><Button disabled={busy || !assetId || (to==='store' && !room) || requestType==='Room change' || (!editing && !remarks.trim()) || (store && requestType === 'Change of asset' && !replacementId)} onClick={() => perform(async () => {
-        if(editing) await register.prepareAssetRequest(editing.id,{toHolderId:to==='store'?null:to,room,storeNote:remarks,replacementId});
-        else {const id=await register.requestAssetChange({assetId,toHolderId:to==='store'?null:to,room,requestType,reason:remarks});if(store&&requestType==='Change of asset')await register.prepareAssetRequest(id,{toHolderId:to==='store'?null:to,room,storeNote:'',replacementId});}
-      }, editing || store ? 'Submitted for in-charge approval' : 'Request sent to store')}>{editing || store ? <><Send /> Submit for approval</> : <><Send /> Send to store</>}</Button></DialogFooter>
+        const draft={assetId,toHolderId:to==='store'?null:to,room,requestType,reason:editing?.reason || remarks};
+        if(store) await register.saveAssetChange({...draft,approvalRequired:approval,requestId:editing?.id,replacementId,storeNote:editing?remarks:''});
+        else await register.requestAssetChange(draft);
+      }, store ? (approval ? 'Submitted for in-charge approval' : 'Asset change saved') : 'Request sent to store')}>{store ? (approval ? 'Submit for approval' : 'Save asset change') : 'Send to store'}</Button></DialogFooter>
     </DialogContent></Dialog>
     <Dialog open={!!review} onOpenChange={value => !value && setReview(null)}><DialogContent>
       <DialogHeader><DialogTitle>Review asset change</DialogTitle><DialogDescription>{review?.assetLabel} → {review?.toName} · Room {review?.room}</DialogDescription></DialogHeader>

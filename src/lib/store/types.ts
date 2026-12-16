@@ -33,6 +33,7 @@ export interface Person {
 
 export interface FormField {id:string; entity:"asset"|"inventory"; kind:string; label:string; type:"text"|"number"|"date"; required:boolean; enabled:boolean}
 export interface Asset {
+  temporaryAssetNo?: boolean;
   id: string;
   customFields?: Record<string,string>;
   assetNo: string;
@@ -145,7 +146,7 @@ export interface AssetRequest {
   room: string;
   requestType: string;
   reason: string;
-  status: 'requested' | 'pending-approval' | 'approved' | 'rejected' | 'cancelled';
+  status: 'saved' | 'requested' | 'pending-approval' | 'approved' | 'rejected' | 'cancelled';
   createdAt: string;
   preparedBy?: string;
   storeNote?: string;

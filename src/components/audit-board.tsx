@@ -1,3 +1,4 @@
+import { confirmRoomChange } from "@/lib/confirm-room-change";
 import { isActiveAsset } from '@/lib/store/asset-status';
 import { useSession } from '@/lib/session';
 import { ItemIcon } from './catalog-controls';
@@ -68,7 +69,7 @@ export function AuditBoard() {
             <Card>
               <CardContent className="grid gap-3 p-4">
                 <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{person.name}</p><button disabled={!canReconcile} className="room-chip" onClick={async()=>{const room=await askText(`Room for ${person.name}`,person.room||"");if(room!==null){await updateRoom(person.id,room);toast.success("Person’s room and all their assets updated");}}}>Room {person.room||"Not set"}{person.roomName ? ` · ${person.roomName}` : ''} · Edit</button></div>
+                  <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{person.name}</p><button disabled={!canReconcile} className="room-chip" onClick={async()=>{const room=await askText(`Room for ${person.name}`,person.room||"");if(room!==null && confirmRoomChange(person,room)){await updateRoom(person.id,room);toast.success("Person’s room and all their assets updated");}}}>Room {person.room||"Not set"}{person.roomName ? ` · ${person.roomName}` : ''} · Edit</button></div>
                   <p className="text-sm text-muted-foreground">
                     {person.personnelNo || "No personnel no."} · {person.designation}
                   </p>

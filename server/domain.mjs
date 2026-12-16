@@ -55,7 +55,11 @@ export function applyAction(d, user, action, args) {
  const incharge=user.role==='admin'||d.settings.storeInchargeId===user.personId;
  const employeeActions=['createSlip','updateSlip','confirmSlip','cancelSlip','reportReceipt','requestAssetChange','cancelAssetRequest'];
  const approvalActions=['approveAssetRequest','rejectAssetRequest'];
- if(!store&&!employeeActions.includes(action)&&!(user.role==='owner'&&action==='correctStockReceipt')&&!(incharge&&approvalActions.includes(action)))fail('Only the storekeeper can perform this action.',403);
+ const ownerAssetAction=user.role==='owner' && (
+  ['addAsset','updateAsset','updateRoom','transferAsset','saveAssetChange','prepareAssetRequest','deactivateAsset','auditAssign','startAudit','markAudit','finishAudit'].includes(action) ||
+  (action==='addCatalogOption' && ['assetKinds','asrs','assetIds','serials','rooms','acTypes','capacities','materials'].includes(args[0]))
+ );
+ if(!store&&!ownerAssetAction&&!employeeActions.includes(action)&&!(user.role==='owner'&&action==='correctStockReceipt')&&!(incharge&&approvalActions.includes(action)))fail('Only the storekeeper can perform this action.',403);
  if(['addPerson','updatePerson','retirePerson','importEmployeeDirectory'].includes(action)&&user.role!=='admin')fail('Only the administrator can change employee records.',403);
  const person = key => { const p=find(d.people,key,'Person'); if(p.status!=='active')fail('This person is retired.'); return p; };
  const holder = key => {if(key===null)return null;const p=person(key);if(p.id==='p_admin')fail('The Administrator account cannot hold assets.');return p.id;};
@@ -68,6 +72,12 @@ export function applyAction(d, user, action, args) {
  const uniqueItem=(candidate,except)=>{
   const normalized=value=>value.trim().replace(/\s+/g,' ').toLowerCase();
   if(d.items.some(row=>row.id!==except&&['name','make','unit'].every(key=>normalized(row[key]||'')===normalized(candidate[key]||''))))fail('This item and make already exist. Receive stock against the existing item.',409);
+ };
+ const temporaryNumber = () => {
+  let number;
+  do { number = 'TEMP-' + randomUUID().slice(0, 8).toUpperCase(); }
+  while (d.assets.some(asset => asset.assetNo.toLowerCase() === number.toLowerCase()));
+  return number;
  };
  const limitedKind=k=>/^(cpu|monitor)$/i.test(k.trim());
  const checkDuplicate=(a,to)=>{if(to&&limitedKind(a.kind)&&d.assets.some(x=>x.id!==a.id&&x.holderId===to&&x.kind.trim().toLowerCase()===a.kind.trim().toLowerCase()&&isActiveAsset(x)))fail(`This person already has a ${a.kind}. Replace or transfer the existing asset first.`,409);};
@@ -85,6 +95,19 @@ export function applyAction(d, user, action, args) {
   a.updatedAt=now();
   event(a,from===to?'updated':to?(from?'transferred':'assigned'):'returned',from,to,note);
   if(audit&&d.audit?.status==='open')d.audit.results[a.id]='changed';
+ };
+ const moveRequestedAsset=(r,reason)=>{
+   const a=asset(r.assetId);
+   if(r.toHolderId&&(person(r.toHolderId).room||'')!==r.room)fail('The recipient’s room changed. Ask the store to prepare this request again.',409);
+   if(a.updatedAt!==r.assetUpdatedAt||a.holderId!==r.fromHolderId||a.location!==r.fromLocation)fail('The asset changed after this request. Cancel it and submit a fresh request.',409);
+   if(r.requestType==='Change of asset'&&!r.replacementId)fail('The store must select the replacement asset before approval.');
+   if(r.replacementId){
+    const replacement=asset(r.replacementId);
+    if(replacement.updatedAt!==r.replacementUpdatedAt||replacement.holderId||!isActiveAsset(replacement))fail('The replacement asset is no longer available. Ask the store to prepare this request again.',409);
+    if(!r.toHolderId)fail('Select the replacement asset recipient.');
+    person(r.toHolderId);
+    assign(a,null,'Store',reason);assign(replacement,r.toHolderId,r.room,reason);
+   }else assign(a,r.toHolderId,r.room,reason);
  };
  const customValues=(entity,kind,input,old={})=>{if(input===undefined)return old;if(!input||typeof input!=='object'||Array.isArray(input))fail('Invalid custom fields.');const result={...old};for(const f of d.formFields||[]){if(f.entity!==entity||!f.enabled||(f.kind&&f.kind.toLowerCase()!==String(kind||'').toLowerCase()))continue;const v=input[f.id]??result[f.id]??'';if(typeof v!=='string'||v.length>1000)fail('Invalid value for '+f.label);if(f.required&&!v.trim())fail(f.label+' is required.');if(v.trim()&&f.type==='number'&&!Number.isFinite(Number(v)))fail('Enter a valid number for '+f.label);if(v.trim()&&f.type==='date'&&(!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v+'T00:00:00Z'))||new Date(v+'T00:00:00Z').toISOString().slice(0,10)!==v))fail('Enter a valid date for '+f.label);result[f.id]=v.trim();}return result;};
  switch(action){
@@ -153,9 +176,22 @@ export function applyAction(d, user, action, args) {
   }
   return {added,updated};
  }
+ case 'saveAssetChange': {
+  const draft=args[0], approval=d.settings.assetApprovalRequired===true;
+  if(draft.approvalRequired!==approval)fail('The approval setting changed. Review the action and try again.',409);
+  const requestId=draft.requestId || applyAction(d,user,'requestAssetChange',[draft]);
+  const request=find(d.assetRequests,requestId,'Asset request');
+  applyAction(d,user,'prepareAssetRequest',[requestId,draft]);
+  if(request.requestType==='Change of asset'&&!request.replacementId)fail('Select the replacement asset.');
+  if(!approval){
+   moveRequestedAsset(request,`Asset change: ${request.reason}${request.storeNote?' · '+request.storeNote:''}`);
+   request.status='saved';
+  }
+  return requestId;
+ }
  case 'requestAssetChange': {
   const draft=args[0],a=asset(draft.assetId);
-  if(!store&&a.holderId!==user.personId)fail('You can request changes only for your allocated assets.',403);
+  if(user.role==='employee'&&a.holderId!==user.personId)fail('You can request changes only for your allocated assets.',403);
   if(!isActiveAsset(a))fail('A deactivated or condemned asset cannot be transferred. Reactivate it first.');
   d.assetRequests??=[];
   if(d.assetRequests.some(r=>r.assetId===a.id&&['requested','pending-approval'].includes(r.status)))fail('This asset already has a pending change request.',409);
@@ -165,8 +201,8 @@ export function applyAction(d, user, action, args) {
   const request={id:id('ar'),assetId:a.id,assetLabel:`${a.kind} · ${a.assetNo}`,requesterId:user.personId,requesterName:user.name,
    fromHolderId:a.holderId,fromLocation:a.location,assetUpdatedAt:a.updatedAt,toHolderId:to,toName:to?person(to).name:'Store',room,
    requestType:text(draft.requestType||'Transfer','request type',true),reason:text(draft.reason||'','remarks',true),
-   status:store&&draft.requestType!=='Change of asset'?'pending-approval':'requested',createdAt:now()};
-  if(store){request.preparedBy=user.personId;request.preparedAt=now();}
+   status:user.role!=='employee'&&draft.requestType!=='Change of asset'?'pending-approval':'requested',createdAt:now()};
+  if(user.role!=='employee'){request.preparedBy=user.personId;request.preparedAt=now();}
   d.assetRequests.unshift(request);return request.id;
  }
  case 'prepareAssetRequest': {
@@ -190,18 +226,7 @@ export function applyAction(d, user, action, args) {
   if(r.preparedBy===user.personId||r.requesterId===user.personId)fail('Another authorised in-charge must review this request.',403);
   const note=text(args[1]||'','review remarks',action==='rejectAssetRequest');
   if(action==='approveAssetRequest'){
-   const a=asset(r.assetId);
-   if(r.toHolderId&&(person(r.toHolderId).room||'')!==r.room)fail('The recipient’s room changed. Ask the store to prepare this request again.',409);
-   if(a.updatedAt!==r.assetUpdatedAt||a.holderId!==r.fromHolderId||a.location!==r.fromLocation)fail('The asset changed after this request. Cancel it and submit a fresh request.',409);
-   const reason=`Approved asset request ${r.id}: ${r.reason}${r.storeNote?' · '+r.storeNote:''}${note?' · '+note:''}`;
-   if(r.requestType==='Change of asset'&&!r.replacementId)fail('The store must select the replacement asset before approval.');
-   if(r.replacementId){
-    const replacement=asset(r.replacementId);
-    if(replacement.updatedAt!==r.replacementUpdatedAt||replacement.holderId||!isActiveAsset(replacement))fail('The replacement asset is no longer available. Ask the store to prepare this request again.',409);
-    if(!r.toHolderId)fail('Select the replacement asset recipient.');
-    person(r.toHolderId);
-    assign(a,null,'Store',reason);assign(replacement,r.toHolderId,r.room,reason);
-   }else assign(a,r.toHolderId,r.room,reason);
+   moveRequestedAsset(r,`Approved asset request ${r.id}: ${r.reason}${r.storeNote?' · '+r.storeNote:''}${note?' · '+note:''}`);
    r.status='approved';
   }else r.status='rejected';
   r.reviewedBy=user.personId;r.reviewedAt=now();r.reviewNote=note;return;
@@ -213,15 +238,15 @@ export function applyAction(d, user, action, args) {
   r.status='cancelled';r.cancelledAt=now();r.cancelledBy=user.personId;return;
  }
  case 'importRows': {const {kind,rows}=args[0];if(kind==='people'&&user.role!=='admin')fail('Only the administrator can import people.',403);if(!['people','assets'].includes(kind)||!Array.isArray(rows)||!rows.length||rows.length>1000)fail('Import up to 1,000 people or assets at a time.');for(const row of rows){if(kind==='people')applyAction(d,user,'addPerson',[{personnelNo:row.personnel_no,name:row.name,designation:row.designation||'',section:row.section||'',room:row.room||''}]);else{const p=row.holder_pno?d.people.find(p=>p.personnelNo===row.holder_pno):null;if(row.holder_pno&&!p)fail(`Unknown personnel number ${row.holder_pno}.`);applyAction(d,user,'addAsset',[{assetNo:row.asset_no,kind:row.type,make:row.brand||'',model:row.model||'',serialNo:row.serial_no||'',location:row.room||'',holderId:p?.id||null,notes:row.remarks||'',asr:row.asr||'',acType:row.ac_type||'',capacity:row.capacity||'',material:row.material||'',installedOn:row.installed_on,sourceReference:row.source_reference}]);}}return rows.length;}
- case 'updateRoom': {if(user.role!=='admin')fail('Only administrators can change a person’s room.',403);const p=person(args[0]);const room=text(args[1],'room');for(const a of d.assets.filter(a=>a.holderId===p.id)){if(a.location!==room){event(a,'updated',p.id,p.id,'Room changed with holder: '+(a.location||'not set')+' → '+(room||'not set'));a.location=room;a.updatedAt=now();}}p.room=room;return;}
+ case 'updateRoom': {const p=person(args[0]);const room=text(args[1],'room');for(const a of d.assets.filter(a=>a.holderId===p.id)){if(a.location!==room){event(a,'updated',p.id,p.id,'Room changed with holder: '+(a.location||'not set')+' → '+(room||'not set'));a.location=room;a.updatedAt=now();}}p.room=room;return;}
  case 'addCatalogOption': {const [kind,value]=args;const allowed=['makes','categories','units','assetKinds','designations','sections','asrs','assetIds','serials','rooms','acTypes','capacities','materials','assetRequestTypes'];if(!allowed.includes(kind))fail('Invalid catalogue field.');const entry=text(value,'option',true);if(entry.length>100)fail('Keep options below 100 characters.');const existing=catalogueOptions(d)[kind].find(value=>value.toLowerCase()===entry.toLowerCase());if(existing)return existing;d.catalogs??={};d.catalogs[kind]??=[];d.catalogs[kind].push(entry);return entry;}
  case 'addPerson': {const draft=args[0];const p={id:id('p'),personnelNo:text(draft.personnelNo,'personnel number',true),name:text(draft.name,'name',true),designation:text(draft.designation||'','designation'),section:text(draft.section||'','section'),room:text(draft.room||'','room'),status:'active'};unique(d.people,'personnelNo',p.personnelNo);for(const key of ['roomName','sailPersonnelNo','address','mobile','officeIntercom','residenceIntercom','officeBsnl','residenceBsnl','email'])if(draft[key]!==undefined)p[key]=text(draft[key],key);if(p.sailPersonnelNo)unique(d.people,'sailPersonnelNo',p.sailPersonnelNo);d.people.unshift(p);return p.id;}
  case 'updatePerson': {const p=find(d.people,args[0],'Person'),patch=args[1];if(patch.sailPersonnelNo)unique(d.people,'sailPersonnelNo',text(patch.sailPersonnelNo,'SAIL personnel number'),p.id);if(patch.personnelNo!==undefined){const no=text(patch.personnelNo,'personnel number',true);unique(d.people,'personnelNo',no,p.id);p.personnelNo=no;}if(patch.room!==undefined){const room=text(patch.room,'room');for(const a of d.assets.filter(a=>a.holderId===p.id)){if(a.location!==room){event(a,'updated',p.id,p.id,`Room changed with ${p.name}: ${a.location||'not set'} → ${room||'not set'}`);a.location=room;a.updatedAt=now();}}p.room=room;}for(const k of ['name','designation','section','roomName','sailPersonnelNo','address','mobile','officeIntercom','residenceIntercom','officeBsnl','residenceBsnl','email'])if(patch[k]!==undefined)p[k]=text(patch[k],k,k==='name');if(patch.status){if(!['active','retired'].includes(patch.status))fail('Invalid person status.');if(patch.status==='retired'&&d.assets.some(a=>a.holderId===p.id))fail('Complete the asset handover before retirement.');p.status=patch.status;}return;}
  case 'retirePerson': {const p=person(args[0]);if(p.id===user.personId)fail('You cannot retire your own account.');for(const a of d.assets.filter(a=>a.holderId===p.id)){const to=args[1][a.id];if(to===p.id)fail('Select another holder.');assign(a,!to||to==='store'?null:to,undefined,`Handover on retirement of ${p.name}`);}p.status='retired';return;}
- case 'addAsset': {const draft=args[0];const a={...assetDetails(draft),id:id('a'),assetNo:text(draft.assetNo,'asset number',true),kind:text(draft.kind,'asset type',true),make:text(draft.make||'','make'),model:text(draft.model||'','model'),serialNo:text(draft.serialNo||'','serial'),holderId:holder(draft.holderId??null),location:text(draft.holderId?(person(draft.holderId).room||''):(draft.location||''),'room'),asr:text(draft.asr||'','ASR'),acType:text(draft.acType||'','AC type'),capacity:text(draft.capacity||'','capacity'),material:text(draft.material||'','material'),notes:text(draft.notes||'','notes'),status:draft.holderId?'in-use':'in-store',updatedAt:now()};a.customFields=customValues('asset',a.kind,draft.customFields||{});unique(d.assets,'assetNo',a.assetNo);checkDuplicate(a,a.holderId);d.assets.unshift(a);event(a,'created',null,a.holderId,'Entered in register');return a.id;}
- case 'updateAsset': {const a=asset(args[0]),patch=args[1],details=assetDetails(patch);const custom=customValues('asset',patch.kind||a.kind,patch.customFields===undefined&&patch.kind!==undefined&&patch.kind!==a.kind?{}:patch.customFields,a.customFields||{});checkDuplicate({...a,kind:patch.kind??a.kind},patch.holderId===undefined?a.holderId:patch.holderId);if(user.role!=='admin'&&((patch.holderId!==undefined&&patch.holderId!==a.holderId)||(patch.location!==undefined&&patch.location!==a.location)))fail('Submit an asset change request for allocation or room changes.');const destination=patch.holderId===undefined?a.holderId:patch.holderId;if(destination&&destination===a.holderId&&patch.location!==undefined&&patch.location!==(person(destination).room||''))fail('Change the person’s room to move their allocated assets.');if(patch.assetNo!==undefined){const no=text(patch.assetNo,'asset number',true);unique(d.assets,'assetNo',no,a.id);a.assetNo=no;}for(const k of ['kind','make','model','serialNo','notes','asr','acType','capacity','material'])if(patch[k]!==undefined)a[k]=text(patch[k],k,k==='kind');if((patch.holderId!==undefined&&patch.holderId!==a.holderId)||(patch.location!==undefined&&patch.location!==a.location))assign(a,destination,patch.location,'Allocation or room edited');else event(a,'updated',a.holderId,a.holderId,'Asset details updated');Object.assign(a,details);a.customFields=custom;if(patch.status==='condemned'){event(a,'condemned',a.holderId,null,'Asset condemned');a.holderId=null;a.status='condemned';}a.updatedAt=now();return;}
+ case 'addAsset': {const draft=args[0];const a={...assetDetails(draft),id:id('a'),temporaryAssetNo:draft.temporaryAssetNo===true,assetNo:draft.temporaryAssetNo===true?temporaryNumber():text(draft.assetNo,'asset number',true),kind:text(draft.kind,'asset type',true),make:text(draft.make||'','make'),model:text(draft.model||'','model'),serialNo:text(draft.serialNo||'','serial'),holderId:holder(draft.holderId??null),location:text(draft.holderId?(person(draft.holderId).room||''):(draft.location||''),'room'),asr:text(draft.asr||'','ASR'),acType:text(draft.acType||'','AC type'),capacity:text(draft.capacity||'','capacity'),material:text(draft.material||'','material'),notes:text(draft.notes||'','notes'),status:draft.holderId?'in-use':'in-store',updatedAt:now()};a.customFields=customValues('asset',a.kind,draft.customFields||{});unique(d.assets,'assetNo',a.assetNo);checkDuplicate(a,a.holderId);d.assets.unshift(a);event(a,'created',null,a.holderId,'Entered in register');return a.id;}
+ case 'updateAsset': {const a=asset(args[0]),patch=args[1],details=assetDetails(patch);const custom=customValues('asset',patch.kind||a.kind,patch.customFields===undefined&&patch.kind!==undefined&&patch.kind!==a.kind?{}:patch.customFields,a.customFields||{});checkDuplicate({...a,kind:patch.kind??a.kind},patch.holderId===undefined?a.holderId:patch.holderId);if(user.role!=='admin'&&((patch.holderId!==undefined&&patch.holderId!==a.holderId)||(patch.location!==undefined&&patch.location!==a.location)))fail('Submit an asset change request for allocation or room changes.');const destination=patch.holderId===undefined?a.holderId:patch.holderId;if(destination&&destination===a.holderId&&patch.location!==undefined&&patch.location!==(person(destination).room||''))fail('Change the person’s room to move their allocated assets.');if(patch.assetNo!==undefined){const temporary=patch.temporaryAssetNo===true;const no=temporary?(a.temporaryAssetNo?a.assetNo:temporaryNumber()):text(patch.assetNo,'asset number',true);unique(d.assets,'assetNo',no,a.id);a.temporaryAssetNo=temporary;a.assetNo=no;}for(const k of ['kind','make','model','serialNo','notes','asr','acType','capacity','material'])if(patch[k]!==undefined)a[k]=text(patch[k],k,k==='kind');if((patch.holderId!==undefined&&patch.holderId!==a.holderId)||(patch.location!==undefined&&patch.location!==a.location))assign(a,destination,patch.location,'Allocation or room edited');else event(a,'updated',a.holderId,a.holderId,'Asset details updated');Object.assign(a,details);a.customFields=custom;if(patch.status==='condemned'){event(a,'condemned',a.holderId,null,'Asset condemned');a.holderId=null;a.status='condemned';}a.updatedAt=now();return;}
  case 'transferAsset': {const a=asset(args[0]);return applyAction(d,user,'requestAssetChange',[{assetId:a.id,toHolderId:args[1],room:args[3]||(args[1]?person(args[1]).room:a.location),reason:args[2]||'Asset transfer',requestType:'Transfer'}]);}
- case 'auditAssign': {if(user.role!=='admin' && !(user.role==='store' && d.settings.assetApprovalRequired !== true))fail('Use an asset change request to amend allocation. Only administrators can reconcile audit allocations.',403);if(args[4]!==undefined&&typeof args[4]!=='boolean')fail('Choose a valid existing asset disposition.');const note=args[3]===undefined?'Allocation verified during audit':text(args[3],'reconciliation reason',true);assign(asset(args[0]),args[1],args[2],note,args[4]!==true);return;}
+ case 'auditAssign': {if(user.role!=='admin' && !(['owner','store'].includes(user.role) && d.settings.assetApprovalRequired !== true))fail('Use an asset change request to amend allocation. Only administrators can reconcile audit allocations.',403);if(args[4]!==undefined&&typeof args[4]!=='boolean')fail('Choose a valid existing asset disposition.');const note=args[3]===undefined?'Allocation verified during audit':text(args[3],'reconciliation reason',true);assign(asset(args[0]),args[1],args[2],note,args[4]!==true);return;}
  case 'swapAssets': {if(user.role!=='admin')fail('Submit individual asset change requests for a swap.',403);const a=asset(args[0]),b=asset(args[1]);if(a.holderId==='p_admin'||b.holderId==='p_admin')fail('The Administrator account cannot hold assets.');if(a.id===b.id||a.kind!==b.kind||!isActiveAsset(a)||!isActiveAsset(b))fail('Choose two usable assets of the same type.');const from=a.holderId,to=b.holderId,room=a.location;if(limitedKind(a.kind)&&d.assets.some(x=>x.id!==a.id&&x.id!==b.id&&isActiveAsset(x)&&x.kind.trim().toLowerCase()===a.kind.trim().toLowerCase()&&((to&&x.holderId===to)||(from&&x.holderId===from))))fail('A recipient already has an asset of this type. Resolve the existing allocation first.',409);a.holderId=to;b.holderId=from;a.location=to?person(to).room:b.location;b.location=from?person(from).room:room;a.status=to?'in-use':'unallocated';b.status=from?'in-use':'unallocated';a.updatedAt=b.updatedAt=now();event(a,'swapped',from,to,text(args[2]||'Assets swapped','note'));event(b,'swapped',to,from,text(args[2]||'Assets swapped','note'));return;}
  case 'addItem': {const draft=args[0];const i={id:id('i'),name:text(draft.name,'item name',true),make:text(draft.make||'','make'),category:text(draft.category||'Other','category'),unit:text(draft.unit||'nos','unit',true),minQty:quantity(draft.minQty??1),qty:0,icon:text(draft.icon||'auto','icon'),stockNo:text(draft.stockNo||'','stock number')};i.customFields=customValues('inventory',i.category,draft.customFields||{});uniqueItem(i);if(i.stockNo)unique(d.items,'stockNo',i.stockNo);d.items.unshift(i);if(draft.qty)move(i,quantity(draft.qty),'in','Opening stock');return i.id;}
  case 'updateItem': {
@@ -293,7 +318,7 @@ export function visibleData(d,u) {
  const assetRequests=d.assetRequests||[];
  d={...d,assetRequests,catalogs:catalogueOptions(d),items:d.items.map(i=>({...i,reservedQty:reservedStock(d,i.id),availableQty:availableStock(d,i.id)}))};
  if(['store','admin'].includes(u.role))return d;
- if(u.role==='owner')return {...d,assets:d.assets.filter(a=>a.holderId===u.personId),events:[],people:d.people.map(({id,name,personnelNo,status})=>({id,name,personnelNo,status})),assetRequests:incharge?assetRequests:[],audit:null,audits:[]};
+ if(u.role==='owner')return {...d,people:d.people.map(({id,name,personnelNo,status,designation,room,roomName})=>({id,name,personnelNo,status,designation,room,roomName})),assetRequests:incharge?assetRequests:[]};
  const assets=d.assets.filter(a=>a.holderId===u.personId),ids=new Set(assets.map(a=>a.id));
  return {...d,people:d.people.filter(p=>p.id===u.personId),
   assetRecipients:d.people.filter(p=>p.status==='active'&&p.id!=='p_admin').map(({id,name,personnelNo,room})=>({id,name,personnelNo,room})),

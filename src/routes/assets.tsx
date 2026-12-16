@@ -1,4 +1,5 @@
-import { CustomFields, CustomFieldSummary, useBuiltinVisibility } from '@/components/form-builder';
+import { SerialMatches } from "@/components/serial-matches";
+import { CustomFields, CustomFieldSummary, isBuiltinVisible, useBuiltinVisibility } from '@/components/form-builder';
 import { AssetWorkspace } from '@/components/asset-workspace';
 import { isActiveAsset } from '@/lib/store/asset-status';
 import { AssetLifecycleDialog } from '@/components/asset-lifecycle-dialog';
@@ -39,13 +40,13 @@ import { ASSET_KINDS, type Asset, type Person } from "@/lib/store/types";
 
 export const Route = createFileRoute("/assets")({
   validateSearch: (s: Record<string, unknown>): { view?: string; layout?: AssetLayout } => ({
-    view: ["store", "unallocated", "deactivated", "audit"].includes(String(s.view)) ? String(s.view) : undefined,
+    view: ["store", "unallocated", "deactivated", "followup", "audit"].includes(String(s.view)) ? String(s.view) : undefined,
     layout: s.layout === "list" || s.layout === "workspace" || s.layout === "rooms" || s.layout === "people" ? s.layout : undefined,
   }),
   component: AssetsPage,
 });
 
-type AssetView = "audit" | "register" | "unallocated" | "deactivated";
+type AssetView = "followup" | "audit" | "register" | "unallocated" | "deactivated";
 
 function AssetsPage() {
   const assets = useRegister((s) => s.assets);
@@ -54,7 +55,7 @@ function AssetsPage() {
   const {view, layout = "workspace"}=Route.useSearch();
   const navigate=Route.useNavigate();
   const setLayout = (next: AssetLayout) => void navigate({ search: previous => ({ ...previous, layout: next }) });
-  useEffect(()=>{setHolder("all");setRoom("all");setMode(view==="store"||view==="unallocated"?"unallocated":view==="deactivated"?"deactivated":view==="audit"?"audit":"register");},[view]);
+  useEffect(()=>{setHolder("all");setRoom("all");setMode(view==="store"||view==="unallocated"?"unallocated":view==="deactivated"?"deactivated":view==="audit"?"audit":view==="followup"?"followup":"register");},[view]);
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("all");
   const [holder, setHolder] = useState("all");
@@ -70,10 +71,20 @@ function AssetsPage() {
   const unallocated = assets.filter(asset=>isActiveAsset(asset)&&!asset.holderId);
   const deactivated = assets.filter(asset=>!isActiveAsset(asset));
 
+  const visibility = useRegister(s => s.builtinFields);
+  const followup = useMemo(() => new Set(assets.filter(asset => {
+    const missing = (value?: string) => !value?.trim() || value.trim().toLowerCase() === "not available";
+    return asset.temporaryAssetNo || missing(asset.assetNo)
+      || (isBuiltinVisible(visibility, 'asset', asset.kind, 'asr') && missing(asset.asr))
+      || (isBuiltinVisible(visibility, 'asset', asset.kind, 'serialNo') && missing(asset.serialNo));
+  }).map(asset => asset.id)), [assets, visibility]);
+  const [savedId, setSavedId] = useState("");
+  const saved = assets.find(asset => asset.id === savedId);
+
   const scoped = useMemo(() => {
     const query = q.trim().toLowerCase();
     return assets
-      .filter(a=>mode==="unallocated"?isActiveAsset(a)&&!a.holderId:mode==="deactivated"?!isActiveAsset(a):true)
+      .filter(a=>mode==="followup"?followup.has(a.id):mode==="unallocated"?isActiveAsset(a)&&!a.holderId:mode==="deactivated"?!isActiveAsset(a):true)
       .filter((a) => {
         if (holder === "all") return true;
         if (holder === "store") return !a.holderId && isActiveAsset(a);
@@ -88,7 +99,7 @@ function AssetsPage() {
           .includes(query);
       })
       .sort((a, b) => a.assetNo.localeCompare(b.assetNo));
-  }, [assets, mode, holder, room, q, people]);
+  }, [assets, mode, holder, room, q, people, followup]);
   const filtered = useMemo(() => scoped.filter((a) => kind === "all" || a.kind === kind), [scoped, kind]);
   const kindCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -96,20 +107,21 @@ function AssetsPage() {
     const order = [...kinds, ...[...counts.keys()].filter((k) => !kinds.includes(k))];
     return order.filter((k) => counts.has(k) || k === kind).map((k) => [k, counts.get(k) || 0] as const);
   }, [scoped, kinds, kind]);
-  const inMode = mode === "unallocated" ? unallocated.length : mode === "deactivated" ? deactivated.length : assets.length;
+  const inMode = mode === "followup" ? followup.size : mode === "unallocated" ? unallocated.length : mode === "deactivated" ? deactivated.length : assets.length;
   const clearFilters = () => { setQ(""); setKind("all"); setHolder("all"); setRoom("all"); };
   const requests = useRegister((s) => s.assetRequests || []);
   const catalogRooms = useRegister((s) => s.catalogs?.rooms || []);
-  const roomOptions = useMemo(() => [...new Map(assets.map(asset => {
-    const label = asset.location.trim() || "Room not set";
-    return [label.toLowerCase(), label] as const;
-  })).values()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), [assets]);
+  const roomOptions = Array.from(new Set([
+    ...catalogRooms,
+    ...people.map(person => person.room?.trim()).filter((value): value is string => !!value),
+    ...assets.map(asset => asset.location.trim() || "Room not set"),
+  ])).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const board = mode === "register" ? layout : "list";
   const visible = board === "list" ? filtered : filtered.filter((asset) => isActiveAsset(asset));
   const broad = !q.trim() && kind === "all" && holder === "all" && room === "all";
 
   const user=useSession(s=>s.user)!;
-  if((user.role === 'employee' || user.role === 'owner'))return <div className="space-y-6"><MyAssets/><AssetRequests/></div>;
+  if(user.role === 'employee')return <div className="space-y-6"><MyAssets/><AssetRequests/></div>;
   return (
     <div className={"mx-auto space-y-6 " + (layout === "workspace" ? "max-w-[1600px]" : "max-w-6xl")}>
       <PageHeader
@@ -130,12 +142,14 @@ function AssetsPage() {
         }
       />
 
+      {saved && editing === null && <SavedAsset asset={saved} edit={() => setEditing(saved)}/>}
       <div className="flex flex-col gap-3">
         <Tabs value={mode} onValueChange={value => {setMode(value as AssetView);setHolder("all");void navigate({search:previous=>({...previous,view:value==="register"?undefined:value})});}}>
           <TabsList className="h-auto flex-wrap justify-start">
             <TabsTrigger value="audit">Audit</TabsTrigger>
             <TabsTrigger value="register">All assets ({assets.length})</TabsTrigger>
             <TabsTrigger value="unallocated">Unallocated ({unallocated.length})</TabsTrigger>
+            <TabsTrigger value="followup">Needs follow-up ({followup.size})</TabsTrigger>
             <TabsTrigger value="deactivated">Deactivated ({deactivated.length})</TabsTrigger>
           </TabsList>
         </Tabs>
@@ -157,7 +171,7 @@ function AssetsPage() {
               {roomOptions.map(label => <SelectItem value={label} key={label}>{label}</SelectItem>)}
             </SelectContent>
           </Select>
-          {mode === "register" && <Select value={holder} onValueChange={setHolder}>
+          {(mode === "register" || mode === "followup") && <Select value={holder} onValueChange={setHolder}>
             <SelectTrigger aria-label="Filter holder" className="min-w-0 flex-1 sm:w-52 sm:flex-none">
               <UserRound className="size-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate text-left"><SelectValue placeholder="Holder" /></span>
@@ -319,6 +333,8 @@ function AssetsPage() {
       <AssetRequests/>
       {lifecycle && <AssetLifecycleDialog key={lifecycle.id+':'+lifecycle.status} asset={lifecycle} onClose={()=>setLifecycle(null)}/>}
       <AssetDialog
+        onSaved={setSavedId}
+        initialRoom={room === "all" || room === "Room not set" ? "Store" : room}
         initialPerson={editing === "new" ? newPerson : null}
         asset={editing === "new" ? null : editing}
         open={editing !== null}
@@ -352,13 +368,24 @@ function AssetsPage() {
   );
 }
 
+function SavedAsset({asset, edit}: {asset: Asset; edit: () => void}) {
+  return <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-3 text-sm">
+    <span>Last saved: {asset.kind} · {asset.assetNo} · {asset.location || "Room not set"}</span>
+    <Button size="sm" variant="outline" onClick={edit}>Edit last saved asset</Button>
+  </div>;
+}
+
 function AssetDialog({
+  onSaved,
   initialPerson,
+  initialRoom,
   asset,
   open,
   onClose,
 }: {
+  onSaved?: (id: string) => void;
   initialPerson?: Person | null;
+  initialRoom: string;
   asset: Asset | null;
   open: boolean;
   onClose: () => void;
@@ -390,19 +417,110 @@ function AssetDialog({
   const isFurniture = /^(chair|sofa|table|cupboard|desk|cabinet)$/i.test(kind.trim());
   const show = useBuiltinVisibility('asset', kind);
 
+  const [entryIndex, setEntryIndex] = useState(0);
+  const [lastId, setLastId] = useState("");
+  const [correction, setCorrection] = useState<Asset | null>(null);
+  const [previousRoom, setPreviousRoom] = useState("");
+  const lastAsset = useMakes.find(row => row.id === lastId);
+  async function save(next: "close" | "blank" | "similar") {
+    if (!assetNo.trim()) {
+      toast.error("Asset number is required");
+      return;
+    }
+    const missing = [
+      !kind && "Kind",
+      !asset && show('asr') && !asr && "ASR",
+      !asset && show('make') && !make.trim() && "Make",
+      !asset && show('model') && !model.trim() && "Description / name",
+      !asset && holderId === 'store' && !location && "Physical room / store location",
+      !asset && isAc && show('acType') && !acType && "Air conditioner type",
+      !asset && isAc && show('capacity') && !capacity && "Capacity",
+      !asset && isFurniture && show('material') && !material && "Material",
+    ].filter(Boolean);
+    if (missing.length) {
+      toast.error("Please complete: " + missing.join(", "));
+      return;
+    }
+    setBusy(true);
+    try {
+      const holder = holderId === "store" ? null : holderId;
+      const status = holder ? "in-use" : "in-store";
+      if (asset) {
+        await updateAsset(asset.id, {
+          customFields,
+          temporaryAssetNo: assetNo === "Not available",
+          assetNo: assetNo.trim(),
+          kind,
+          asr, acType, capacity, material,
+          make: make.trim(),
+          model: model.trim(),
+          serialNo: serialNo.trim(),
+          installedOn,
+          sourceReference: sourceReference.trim(),
+          holderId: holder,
+          location: location.trim(),
+          notes: notes.trim(),
+          status,
+        });
+        toast.success("Asset updated");
+      } else {
+        const savedId = await addAsset({
+          customFields,
+          temporaryAssetNo: assetNo === "Not available",
+          assetNo: assetNo.trim(),
+          kind,
+          asr, acType: isAc ? acType : '', capacity: isAc ? capacity : '', material: isFurniture ? material : '',
+          make: make.trim(),
+          model: model.trim(),
+          serialNo: serialNo.trim(),
+          installedOn,
+          sourceReference: sourceReference.trim(),
+          holderId: holder,
+          location: location.trim(),
+          notes: notes.trim(),
+          status,
+        });
+        setLastId(savedId);
+        onSaved?.(savedId);
+        toast.success("Asset added");
+      }
+      if (next !== "close" && !asset) {
+        setAssetNo("");
+        setPreviousRoom("");
+        if (next === "blank") {
+          setKind(ASSET_KINDS[0]);
+          setMake("");
+          setModel("");
+          setMaterial("");
+          setAcType("");
+          setCapacity("");
+        }
+        setAsr("");
+        setSerialNo("");
+        setInstalledOn("");
+        setSourceReference("");
+        setNotes("");
+        setCustomFields({});
+        setEntryIndex(index => index + 1);
+      } else onClose();
+    } catch(error) { toast.error((error as Error).message); } finally { setBusy(false); }
+  }
+
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+    <Dialog open={open} onOpenChange={(v) => !v && !busy && onClose()}>
       <DialogContent
         className="max-w-xl max-h-[90vh] overflow-y-auto"
         onOpenAutoFocus={() => {
+          setLastId("");
+          setPreviousRoom("");
           setCustomFields(asset?.customFields ?? {});
-          setAssetNo(asset?.assetNo ?? "");
+          setAssetNo(asset?.temporaryAssetNo ? "Not available" : asset?.assetNo ?? "");
           setKind(asset?.kind ?? ASSET_KINDS[0]);
           setMake(asset?.make ?? "");
           setModel(asset?.model ?? "");
           setSerialNo(asset?.serialNo ?? "");
           setHolderId(asset?.holderId ?? initialPerson?.id ?? "store");
-          setLocation(asset?.location ?? (initialPerson ? initialPerson.room || "" : "Store"));
+          setLocation(asset?.location ?? (initialPerson ? initialPerson.room || "" : initialRoom));
           setNotes(asset?.notes ?? "");
           setAsr(asset?.asr ?? "");
           setInstalledOn(asset?.installedOn ?? "");
@@ -415,12 +533,14 @@ function AssetDialog({
         <DialogHeader>
           <DialogTitle>{asset ? "Edit asset" : "Add asset"}</DialogTitle>
           <DialogDescription>
-            Enter the asset identification. An allocated asset follows its holder’s room.
+            For older items, choose Not available for missing numbers. Choose a physical room or select an employee to use their room.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4 sm:grid-cols-2">
-          {show('asr') && <Field label="ASR"><CatalogSelect label="ASR" kind="asrs" value={asr} onChange={setAsr}/></Field>}
-          <Field label="ID"><CatalogSelect label="Asset ID" kind="assetIds" value={assetNo} onChange={setAssetNo}/></Field>
+        {!asset && lastAsset && <SavedAsset asset={lastAsset} edit={() => setCorrection(lastAsset)}/>}
+        {correction && <AssetDialog key={correction.id} open initialRoom="" asset={correction} onClose={() => setCorrection(null)}/>}
+        <div key={entryIndex} className="grid gap-4 sm:grid-cols-2">
+          {show('asr') && <Field label="ASR"><CatalogSelect allowUnavailable label="ASR" kind="asrs" value={asr} onChange={setAsr}/></Field>}
+          <Field label="ID"><CatalogSelect allowUnavailable label="Asset ID" kind="assetIds" value={assetNo} onChange={setAssetNo}/>{assetNo === "Not available" && <small>{asset?.temporaryAssetNo ? "Register reference: " + asset.assetNo : "A temporary register reference will be created."}</small>}</Field>
           <Field label="Kind">
             <CatalogSelect label="Asset type" kind="assetKinds" value={kind} onChange={v=>{setKind(v);if(!asset)setMake("");}}/>
           </Field>
@@ -430,7 +550,8 @@ function AssetDialog({
           {show('model') && <Field label="Description / name" htmlFor="as-model">
             <Input id="as-model" value={model} onChange={(e) => setModel(e.target.value)} />
           </Field>}
-          {show('serialNo') && <Field label="Serial no."><CatalogSelect label="Serial no." kind="serials" value={serialNo} onChange={setSerialNo}/></Field>}
+          {show('serialNo') && <Field label="Serial no."><CatalogSelect allowUnavailable label="Serial no." kind="serials" value={serialNo} onChange={setSerialNo}/></Field>}
+          {show('serialNo') && <SerialMatches serial={serialNo} assetId={asset?.id} onOpen={setCorrection}/>}
           {show('installedOn') && <Field label="Installation date" htmlFor="as-installed">
             <Input id="as-installed" type="date" value={installedOn} onChange={(e) => setInstalledOn(e.target.value)} />
           </Field>}
@@ -440,12 +561,12 @@ function AssetDialog({
           </>}
           {isFurniture && show('material') && <Field label="Material"><CatalogSelect label="Material" kind="materials" value={material} onChange={setMaterial}/></Field>}
           <Field label="With">
-            <Select disabled={!canAllocate} value={holderId} onValueChange={v=>{setHolderId(v);setLocation(v==="store"?"Store":people.find(p=>p.id===v)?.room||"");}}>
+            <Select disabled={!canAllocate} value={holderId} onValueChange={v=>{setPreviousRoom(holderId === "store" ? location : previousRoom || location);setHolderId(v);setLocation(v==="store"?(previousRoom || "Store"):people.find(p=>p.id===v)?.room||"");}}>
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="store">Store (unassigned)</SelectItem>
+                <SelectItem value="store">Unassigned (choose room below)</SelectItem>
                 {activePeople.map((p) => (
                   <SelectItem key={p.id} value={p.id}>
                     {p.name}
@@ -454,76 +575,31 @@ function AssetDialog({
               </SelectContent>
             </Select>
           </Field>
-          <Field label={holderId === "store" ? "Store location" : "Room · follows holder"} className="sm:col-span-2">
+          <Field label={holderId === "store" ? "Physical room / store location" : "Room · follows holder"} className="sm:col-span-2">
             {holderId === "store" ? <CatalogSelect label="Room no." kind="rooms" disabled={!canAllocate} value={location} onChange={setLocation}/> : <Input aria-label="Room follows holder" disabled value={location || "Room not set"}/>}
           </Field>
           {show('sourceReference') && <Field label="Source reference" htmlFor="as-source" className="sm:col-span-2">
             <Input id="as-source" value={sourceReference} maxLength={2000} onChange={(e) => setSourceReference(e.target.value)} />
           </Field>}
+          {holderId !== "store" && previousRoom && previousRoom !== location && <p role="status" className="sm:col-span-2 text-sm">Assigning this asset changes its recorded room from {previousRoom} to {location || "Room not set"}.</p>}
+          {holderId !== "store" && <p className="text-xs text-muted-foreground sm:col-span-2">To correct this room, use Edit room on the employee’s Allocation workspace card. Saving the employee’s room updates their assigned assets.</p>}
           <CustomFields entity="asset" kind={kind} value={customFields} onChange={setCustomFields}/>
           {show('notes') && <Field label="Remarks" htmlFor="as-notes" className="sm:col-span-2">
             <Textarea id="as-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
           </Field>}
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
+        <DialogFooter className="sm:flex-wrap">
+          <Button disabled={busy} variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button
             disabled={busy}
-            onClick={async () => {
-              if (!assetNo.trim()) {
-                toast.error("Asset number is required");
-                return;
-              }
-              if (!kind || (!asset && ((show('asr') && !asr) || (show('make') && !make) || (show('model') && !model.trim()) || (holderId === 'store' && !location) || (isAc && ((show('acType') && !acType) || (show('capacity') && !capacity))) || (isFurniture && show('material') && !material)))) {
-                toast.error("Complete ASR, type, description, make, room and the relevant specifications.");return;
-              }
-              setBusy(true);
-              try {
-              const holder = holderId === "store" ? null : holderId;
-              const status = holder ? "in-use" : "in-store";
-              if (asset) {
-                await updateAsset(asset.id, {
-                  customFields,
-                  assetNo: assetNo.trim(),
-                  kind,
-                  asr, acType, capacity, material,
-                  make: make.trim(),
-                  model: model.trim(),
-                  serialNo: serialNo.trim(),
-                  installedOn,
-                  sourceReference: sourceReference.trim(),
-                  holderId: holder,
-                  location: location.trim(),
-                  notes: notes.trim(),
-                  status,
-                });
-                toast.success("Asset updated");
-              } else {
-                await addAsset({
-                  customFields,
-                  assetNo: assetNo.trim(),
-                  kind,
-                  asr, acType: isAc ? acType : '', capacity: isAc ? capacity : '', material: isFurniture ? material : '',
-                  make: make.trim(),
-                  model: model.trim(),
-                  serialNo: serialNo.trim(),
-                  installedOn,
-                  sourceReference: sourceReference.trim(),
-                  holderId: holder,
-                  location: location.trim(),
-                  notes: notes.trim(),
-                  status,
-                });
-                toast.success("Asset added");
-              }
-              onClose();
-              } catch(error) { toast.error((error as Error).message); } finally { setBusy(false); }
-            }}
+            onClick={() => void save("close")}
           >
             Save
           </Button>
+          {!asset && <Button disabled={busy} onClick={() => void save("blank")}>Save and add next</Button>}
+          {!asset && <Button disabled={busy} variant="outline" onClick={() => void save("similar")}>Add another like this</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -533,7 +609,8 @@ function AssetDialog({
 function TransferDialog({ asset, onClose }: { asset: Asset | null; onClose: () => void }) {
   const allPeople = useRegister((s) => s.people);
   const people = allPeople.filter((p) => p.status === "active" && p.id !== "p_admin").sort((a, b) => a.name.localeCompare(b.name));
-  const requestAssetChange = useRegister((s) => s.requestAssetChange);
+  const saveAssetChange = useRegister(s => s.saveAssetChange);
+  const approval = useRegister(s => s.settings.assetApprovalRequired === true);
   const [to, setTo] = useState("store");
   const [note, setNote] = useState("");
   const [location, setLocation] = useState("");
@@ -553,7 +630,7 @@ function TransferDialog({ asset, onClose }: { asset: Asset | null; onClose: () =
         <DialogHeader>
           <DialogTitle>{asset?.holderId ? "Change allocation for" : "Allocate"} {asset?.assetNo}</DialogTitle>
           <DialogDescription>
-            Choose the holder. Allocated assets follow the holder’s room; the change takes effect after in-charge approval.
+            Choose the holder. Allocated assets follow the holder’s room. {approval ? "An independent approver reviews the change." : "Saving updates the allocation immediately."}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
@@ -599,19 +676,20 @@ function TransferDialog({ asset, onClose }: { asset: Asset | null; onClose: () =
               setBusy(true);
               try {
                 const requestType = asset.holderId === next ? "Room change" : next ? "Transfer" : "Return to store";
-                await requestAssetChange({
+                await saveAssetChange({
+                  approvalRequired: approval,
                   assetId: asset.id,
                   toHolderId: next,
                   room: location.trim(),
                   requestType,
                   reason: note.trim() || requestType,
                 });
-                toast.success(`${asset.assetNo} submitted for in-charge approval`);
+                toast.success(approval ? "Submitted for in-charge approval" : "Allocation saved");
                 onClose();
               } catch(error) { toast.error((error as Error).message); } finally { setBusy(false); }
             }}
           >
-            Submit for approval
+            {approval ? "Submit for approval" : "Save allocation"}
           </Button>
         </DialogFooter>
       </DialogContent>
