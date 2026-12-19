@@ -31,13 +31,14 @@ import type { Person } from "@/lib/store/types";
 export const Route = createFileRoute("/people")({ component: PeoplePage });
 
 function PeoplePage() {
+  const isAdmin = useSession(s => s.user?.role === "admin");
   const people = useRegister((s) => s.people);
   const assets = useRegister((s) => s.assets);
   const [q, setQ] = useState("");
   const [inline, setInline] = useState<string|null>(null);
   const [roles, setRoles] = useState<Record<string,string>>({});
   const loadRoles = () => api<{person_id:string;role:string}[]>('/account-roles').then(rows=>setRoles(Object.fromEntries(rows.map(r=>[r.person_id,r.role]))));
-  useEffect(()=>{void loadRoles().catch(e=>toast.error(e.message));},[]);
+  useEffect(()=>{if(isAdmin)void loadRoles().catch(e=>toast.error(e.message));},[isAdmin]);
   const [tab, setTab] = useState<"active" | "retired" | "all">("active");
   const [editing, setEditing] = useState<Person | null | "new">(null);
   const [reset,setReset]=useState<Person|null>(null);
@@ -59,11 +60,11 @@ function PeoplePage() {
       <PageHeader
         eyebrow="Holders"
         title="Manage users"
-        description="Everyone who can hold an asset or raise a store slip. When someone retires, send their machines to store or to the next person."
+        description="Add users and update their contact and room details."
         actions={
           <Button onClick={() => setEditing("new")}>
             <Plus className="size-4" />
-            Add person
+            Add user
           </Button>
         }
       />
@@ -91,7 +92,7 @@ function PeoplePage() {
           action={
             <Button onClick={() => setEditing("new")}>
               <Plus className="size-4" />
-              Add person
+              Add user
             </Button>
           }
         />
@@ -131,10 +132,10 @@ function PeoplePage() {
                     {inline === person.id && <InlinePersonEditor person={person} role={roles[person.id] || 'employee'} onDone={()=>setInline(null)} onRolesChanged={loadRoles}/>}
                     {(person.mobile || person.email) && <p className="text-sm text-muted-foreground">{[person.mobile, person.email].filter(Boolean).join(" · ")}</p>}
                     <div className="mt-auto flex flex-wrap gap-2 border-t pt-3">
-                      <Button size="sm" variant="outline" onClick={()=>setReset(person)}>Reset password</Button><Button size="sm" variant="outline" onClick={() => setInline(inline === person.id ? null : person.id)}>
-                        {inline === person.id ? 'Close edit' : 'Edit inline'}
+                      {isAdmin && <Button size="sm" variant="outline" onClick={()=>setReset(person)}>Reset password</Button>}<Button size="sm" variant="outline" onClick={() => setInline(inline === person.id ? null : person.id)}>
+                        {inline === person.id ? 'Close edit' : 'Edit user'}
                       </Button>
-                      {person.status === "active" ? (
+                      {isAdmin && person.status === "active" ? (
                         <Button size="sm" variant="ghost" onClick={() => setRetiring(person)}>
                           Retire
                         </Button>
@@ -153,15 +154,71 @@ function PeoplePage() {
         open={editing !== null}
         onClose={() => setEditing(null)}
       />
-      <ResetPasswordDialog person={reset} onClose={()=>setReset(null)}/><RetireDialog person={retiring} onClose={() => setRetiring(null)} />
+      {isAdmin && <><ResetPasswordDialog person={reset} onClose={()=>setReset(null)}/><RetireDialog person={retiring} onClose={() => setRetiring(null)} /></>}
     </div>
   );
 }
 
 const userFields = [['name','Name'],['personnelNo','Personnel number / login'],['sailPersonnelNo','SAIL personnel number'],['designation','Designation'],['section','Section'],['room','Room number'],['roomName','Room name'],['mobile','Mobile'],['email','Email'],['address','Address'],['officeIntercom','Office intercom'],['residenceIntercom','Residence intercom'],['officeBsnl','Office BSNL'],['residenceBsnl','Residence BSNL']] as const;
 function InlinePersonEditor({person,role,onDone,onRolesChanged}:{person:Person;role:string;onDone:()=>void;onRolesChanged:()=>Promise<void>}) {
- const update=useRegister(s=>s.updatePerson);const user=useSession(s=>s.user)!;const [draft,setDraft]=useState<Partial<Person>>(person),[nextRole,setNextRole]=useState(role),[busy,setBusy]=useState(false);
- return <div className="space-y-3 rounded-xl border bg-muted/30 p-3"><form className="space-y-3" onSubmit={async e=>{e.preventDefault();setBusy(true);try{const patch=Object.fromEntries(userFields.map(([key])=>[key,String(draft[key]||'').trim()]));if(!confirmRoomChange(person,patch.room))return;await update(person.id,patch);toast.success('User details saved');onDone()}catch(e){toast.error((e as Error).message)}finally{setBusy(false)}}}><div className="grid gap-2 sm:grid-cols-2">{userFields.map(([key,label])=><label key={key} className="space-y-1 text-xs font-medium">{label}<Input aria-label={label+' for '+person.name} value={String(draft[key]||'')} required={key==='name'||key==='personnelNo'} onChange={e=>setDraft(v=>({...v,[key]:e.target.value}))}/></label>)}</div><div className="flex gap-2"><Button disabled={busy} size="sm" type="submit">Save details</Button><Button disabled={busy} size="sm" type="button" variant="ghost" onClick={onDone}>Cancel</Button></div></form><div className="space-y-2 border-t pt-3"><label className="block text-xs font-medium">Account role<select aria-label={'Role for '+person.name} value={nextRole} onChange={e=>setNextRole(e.target.value)} disabled={person.id===user.personId||person.status!=='active'} className="mt-1 h-10 w-full rounded-lg border bg-background px-3 text-sm"><option value="employee">User</option><option value="store">Storekeeper</option><option value="owner">Store owner</option><option value="admin">Administrator</option></select></label><p className="text-xs text-muted-foreground">Role changes sign this user out. A store owner can review asset approvals.</p><Button size="sm" variant="outline" disabled={busy||nextRole===role||person.id===user.personId} onClick={async()=>{setBusy(true);try{await api('/accounts/'+person.id+'/role',{role:nextRole});await onRolesChanged();await refreshRegister(true);toast.success('Role updated')}catch(e){toast.error((e as Error).message)}finally{setBusy(false)}}}>Save role</Button></div></div>;
+  const update = useRegister(s => s.updatePerson);
+  const user = useSession(s => s.user)!;
+  const isAdmin = user.role === "admin";
+  const [draft, setDraft] = useState<Partial<Person>>(person);
+  const [nextRole, setNextRole] = useState(role);
+  const [busy, setBusy] = useState(false);
+  const canChangeRole = person.id !== user.personId && person.status === "active";
+
+  return <div className="space-y-3 rounded-xl border bg-muted/30 p-3">
+    <form className="space-y-3" onSubmit={async event => {
+      event.preventDefault();
+      const patch = Object.fromEntries(userFields
+        .filter(([key]) => isAdmin || key !== "personnelNo")
+        .map(([key]) => [key, String(draft[key] || "").trim()]));
+      if (!confirmRoomChange(person, patch.room)) return;
+      setBusy(true);
+      try {
+        await update(person.id, patch);
+        toast.success("User details saved");
+        onDone();
+      } catch (error) { toast.error((error as Error).message); }
+      finally { setBusy(false); }
+    }}>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {userFields.map(([key, label]) => <label key={key} className="space-y-1 text-xs font-medium">{label}
+          <Input aria-label={label + " for " + person.name} value={String(draft[key] || "")}
+            required={key === "name" || key === "personnelNo"} readOnly={!isAdmin && key === "personnelNo"}
+            onChange={event => setDraft(current => ({...current, [key]: event.target.value}))} />
+        </label>)}
+      </div>
+      <div className="flex gap-2">
+        <Button disabled={busy} size="sm" type="submit">Save details</Button>
+        <Button disabled={busy} size="sm" type="button" variant="ghost" onClick={onDone}>Cancel</Button>
+      </div>
+    </form>
+    {isAdmin && <div className="space-y-2 border-t pt-3">
+      <label className="block text-xs font-medium">Account role
+        <select aria-label={"Role for " + person.name} value={nextRole} onChange={event => setNextRole(event.target.value)}
+          disabled={!canChangeRole} className="mt-1 h-10 w-full rounded-lg border bg-background px-3 text-sm">
+          <option value="employee">User</option>
+          <option value="store">Storekeeper</option>
+          <option value="owner">Store owner</option>
+          <option value="admin">Administrator</option>
+        </select>
+      </label>
+      <p className="text-xs text-muted-foreground">Role changes sign this user out. A store owner can review asset approvals.</p>
+      <Button size="sm" variant="outline" disabled={busy || !canChangeRole || nextRole === role} onClick={async () => {
+        setBusy(true);
+        try {
+          await api("/accounts/" + person.id + "/role", {role: nextRole});
+          await onRolesChanged();
+          await refreshRegister(true);
+          toast.success("Role updated");
+        } catch (error) { toast.error((error as Error).message); }
+        finally { setBusy(false); }
+      }}>Save role</Button>
+    </div>}
+  </div>;
 }
 
 function PersonDialog({
@@ -175,6 +232,7 @@ function PersonDialog({
 }) {
   const addPerson = useRegister((s) => s.addPerson);
   const updatePerson = useRegister((s) => s.updatePerson);
+  const [busy, setBusy] = useState(false);
   const [personnelNo, setPersonnelNo] = useState("");
   const [name, setName] = useState("");
   const [designation, setDesignation] = useState("");
@@ -184,7 +242,7 @@ function PersonDialog({
   const contactFields = [['roomName','Room name'],['sailPersonnelNo','SAIL PL no.'],['mobile','Mobile no.'],['email','Email'],['address','Residential address'],['officeIntercom','I/C (O)'],['residenceIntercom','I/C (R)'],['officeBsnl','BSNL (O)'],['residenceBsnl','BSNL (R)']] as const;
 
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+    <Dialog open={open} onOpenChange={(v) => !v && !busy && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto"
         onOpenAutoFocus={() => {
           setPersonnelNo(person?.personnelNo ?? "");
@@ -196,7 +254,7 @@ function PersonDialog({
         }}
       >
         <DialogHeader>
-          <DialogTitle>{person ? "Edit person" : "Add person"}</DialogTitle>
+          <DialogTitle>{person ? "Edit user" : "Add user"}</DialogTitle>
           <DialogDescription>Used on issue slips and as the holder of assets.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
@@ -221,39 +279,48 @@ function PersonDialog({
           </Field>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
+          <Button disabled={busy} variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button
+            disabled={busy}
             onClick={async () => {
               if (!name.trim()) {
                 toast.error("Name is required");
                 return;
               }
-              if (person) {
-                if (!confirmRoomChange(person,room)) return;
-                await updatePerson(person.id, {
-                  ...directory,
-                  personnelNo: personnelNo.trim(),
-                  name: name.trim(),
-                  designation: designation.trim(),
-                  section: section.trim(),
-                  room:room.trim(),
-                });
-                toast.success("Person updated");
-              } else {
-                await addPerson({
-                  ...directory,
-                  personnelNo: personnelNo.trim(),
-                  name: name.trim(),
-                  designation: designation.trim() || "Staff",
-                  section: section.trim() || "Projects",
-                  room:room.trim(),
-                  status: "active",
-                });
-                toast.success("Person added");
+              if (!personnelNo.trim()) {
+                toast.error("Personnel number is required");
+                return;
               }
-              onClose();
+              if (person && !confirmRoomChange(person, room)) return;
+              setBusy(true);
+              try {
+                if (person) {
+                  await updatePerson(person.id, {
+                    ...directory,
+                    personnelNo: personnelNo.trim(),
+                    name: name.trim(),
+                    designation: designation.trim(),
+                    section: section.trim(),
+                    room:room.trim(),
+                  });
+                  toast.success("Person updated");
+                } else {
+                  await addPerson({
+                    ...directory,
+                    personnelNo: personnelNo.trim(),
+                    name: name.trim(),
+                    designation: designation.trim() || "Staff",
+                    section: section.trim() || "Projects",
+                    room:room.trim(),
+                    status: "active",
+                  });
+                  toast.success("Person added");
+                }
+                onClose();
+              } catch (error) { toast.error((error as Error).message); }
+              finally { setBusy(false); }
             }}
           >
             Save

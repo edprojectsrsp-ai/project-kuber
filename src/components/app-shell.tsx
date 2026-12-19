@@ -38,9 +38,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const user = useSession(s=>s.user)!;
   const syncError=useRegister(s=>s.syncError);
-  const nav = NAV.filter(n=>!(n.to==="/people"||n.to==="/form-builder")||user.role==="admin");
+  const canOpen = (path: string) =>
+    (!pathActive(path, "/people", false) || user.role !== "employee") &&
+    (!pathActive(path, "/form-builder", false) || user.role === "admin");
+  const nav = NAV.filter(({to}) => canOpen(to));
   const logout=async()=>{await api("/logout",{});useSession.getState().setUser(null);};
-  const forbidden=user.role !== "admin" && (pathname === "/people" || pathname === "/form-builder");
+  const forbidden = !canOpen(pathname);
 
   return (
     <div className="min-h-dvh overflow-x-hidden bg-background">
@@ -109,7 +112,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main className="min-w-0 px-4 pt-5 pb-32 lg:ml-64 lg:px-8 lg:pt-8 lg:pb-10">
         {syncError&&<p role="alert" className="mb-4 rounded-xl bg-warn-soft p-3 text-sm text-warn">Connection interrupted. Displayed records may be out of date. Reconnect before saving.</p>}
         <div className="mb-4 flex items-center justify-between gap-3 text-xs text-muted-foreground"><span className="min-w-0 truncate">{user.name} · {user.role === "admin" ? "Administrator" : user.role === "store" ? "Storekeeper" : user.role === "owner" ? "Store owner" : "User"} · Shared register</span><div className="flex items-center gap-3">{(user.role !== 'employee' && user.role !== 'owner')&&<StockNotifications/>}{user.role==="admin"?<AdminNotifications/>:<ContactAdministrator compact/>}<button className="whitespace-nowrap text-primary lg:hidden" onClick={logout}>Sign out</button></div></div><div key={pathname} className="page-rise">
-          {forbidden ? <p>Administrator access required.</p> : children}
+          {forbidden ? <p>{pathActive(pathname, "/people", false) ? "Store staff access required." : "Administrator access required."}</p> : children}
         </div>
       </main>
 

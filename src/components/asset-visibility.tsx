@@ -1,3 +1,4 @@
+import { normalizeUnavailable } from "@/lib/store/availability";
 import { ArrowLeftRight, DoorOpen, LayoutList, Pencil, Users } from "lucide-react";
 import { ItemIcon } from "@/components/catalog-controls";
 import { AssetStatusBadge } from "@/components/status-badge";
@@ -50,7 +51,7 @@ function samePlace(left?: string, right?: string) {
 
 function roomLabel(location: string) {
   const trimmed = location.trim();
-  return trimmed || "Room not set";
+  return normalizeUnavailable(trimmed || "Room not set");
 }
 
 function compareRooms(left: string, right: string) {

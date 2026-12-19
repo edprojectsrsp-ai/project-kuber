@@ -1,3 +1,4 @@
+import { NOT_AVAILABLE, normalizeUnavailable } from "@/lib/store/availability";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { Minus, Plus } from "lucide-react";
@@ -88,7 +89,7 @@ export function CatalogSelect({
         disabled={disabled}
         aria-label={label}
         className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
-        value={value}
+        value={normalizeUnavailable(value)}
         onChange={(e) => {
           if (e.target.value === "__new__") {
             setDraft("");
@@ -97,7 +98,7 @@ export function CatalogSelect({
         }}
       >
         <option value="">Select {label.toLowerCase()}</option>
-        {[...new Set([...(allowUnavailable ? ["Not available"] : []), ...(kind === "serials" ? ["Not applicable"] : []), ...options, value].filter(Boolean))].map((v) => (
+        {[...new Set([...(allowUnavailable ? [NOT_AVAILABLE] : []), ...options, value].filter(Boolean).map(normalizeUnavailable))].map((v) => (
           <option key={v} value={v}>
             {v}
           </option>

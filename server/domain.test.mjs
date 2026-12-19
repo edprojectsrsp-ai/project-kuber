@@ -67,7 +67,27 @@ test('stock count cannot consume quantities reserved for approved requests',()=>
 
 test('owner can edit before issue, duplicate lines aggregate, other users and post-issue edits fail',()=>{const d=sampleRegister(),i=d.items[0];i.qty=5;const request=run(d,'createSlip',[{personId:'p1',lines:[{itemId:i.id,qty:1}]}],employee);assert.throws(()=>run(d,'updateSlip',[request,{lines:[{itemId:i.id,qty:2}]}],store),/own/);run(d,'updateSlip',[request,{purpose:'Revised',lines:[{itemId:i.id,qty:1},{itemId:i.id,qty:2}]}],employee);let s=d.slips.find(s=>s.id===request);assert.equal(s.lines.length,1);assert.equal(s.lines[0].qty,3);assert.equal(s.purpose,'Revised');assert.equal(i.qty,5);run(d,'issueSlip',[request,[{itemId:i.id,qty:2}],'One short']);assert.equal(i.qty,3);assert.equal(s.lines[0].qty,3);assert.equal(s.lines[0].issuedQty,2);assert.equal(d.moves[0].qty,2);assert.throws(()=>run(d,'updateSlip',[request,{lines:[{itemId:i.id,qty:1}]}],employee),/no longer be edited/);});
 test('direct partial issue enforces availability and does not consume another reservation',()=>{const d=sampleRegister(),i=d.items[0];i.qty=3;const create=()=>run(d,'createSlip',[{personId:'p1',lines:[{itemId:i.id,qty:3}]}],employee);const a=create(),b=create();run(d,'approveSlip',[a,[{itemId:i.id,qty:2}]]);assert.throws(()=>run(d,'issueSlip',[b,[{itemId:i.id,qty:2}]]),/Not enough/);assert.equal(i.qty,3);run(d,'issueSlip',[b,[{itemId:i.id,qty:1}]]);assert.equal(i.qty,2);run(d,'issueSlip',[a]);assert.equal(i.qty,0);});
-test('administrator manages personnel records and store staff can reconcile rooms',()=>{const d=sampleRegister();for(const a of ['addPerson','updatePerson','retirePerson'])assert.throws(()=>run(d,a,[]),/administrator/);assert.throws(()=>run(d,'importRows',[{kind:'people',rows:[]}]),/administrator/);run(d,'updateRoom',['p1','204']);run(d,'updateRoom',['p1','204'],admin);assert.equal(d.people.find(p=>p.id==='p1').room,'204');});
+test('storekeeper, store owner and administrator can add and edit users',()=>{
+ const d=sampleRegister();
+ const owner={personId:'p2',name:'Store Owner',role:'owner'};
+ d.settings.edprojectsAdminPersonId='p_admin';
+ for(const actor of [store,owner,admin]){
+  const id=run(d,'addPerson',[{personnelNo:'QA-'+actor.role,name:'New user',room:'204'}],actor);
+  run(d,'updatePerson',[id,{name:'Edited user',designation:'Engineer',email:'user@example.com'}],actor);
+  assert.equal(visibleData(d,actor).people.find(p=>p.id===id).email,'user@example.com');
+  assert.throws(()=>run(d,'addPerson',[{personnelNo:'edprojects',name:'Reserved'}],actor),/reserved/);
+ }
+ for(const actor of [store,owner]){
+  assert.throws(()=>run(d,'updatePerson',['p1',{personnelNo:'Replacement login'}],actor),/administrator/);
+  assert.throws(()=>run(d,'updatePerson',['p1',{status:'retired'}],actor),/administrator/);
+  assert.throws(()=>run(d,'retirePerson',['p1',{}],actor),/administrator/);
+ }
+ assert.throws(()=>run(d,'addPerson',[{personnelNo:'QA-employee',name:'Denied'}],employee),/storekeeper/);
+ assert.throws(()=>run(d,'updatePerson',['p1',{name:'Denied'}],employee),/storekeeper/);
+ assert.throws(()=>run(d,'importRows',[{kind:'people',rows:[]}]),/administrator/);
+ run(d,'updateRoom',['p1','204'],owner);
+ assert.equal(d.people.find(p=>p.id==='p1').room,'204');
+});
 test('catalogue options persist and icons and minimum quantities validate',()=>{const d=sampleRegister();run(d,'addCatalogOption',['makes','New Brand']);run(d,'addCatalogOption',['makes','new brand']);assert.equal(d.catalogs.makes.length,1);assert.ok(visibleData(d,store).catalogs.makes.includes('New Brand'));const id=run(d,'addItem',[{name:'New paper',make:'New Brand',unit:'ream',minQty:1,qty:4,icon:'paper'}]);assert.equal(d.items.find(i=>i.id===id).icon,'paper');assert.throws(()=>run(d,'updateItem',[id,{minQty:0}]));assert.throws(()=>run(d,'addItem',[{name:'New paper',make:'New Brand',unit:'ream',minQty:1}]),/already exist/);assert.throws(()=>run(d,'addCatalogOption',['makes','Employee brand'],employee),/storekeeper/);});
 
 

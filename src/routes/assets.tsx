@@ -1,3 +1,4 @@
+import { NOT_AVAILABLE, isUnavailable, normalizeUnavailable } from "@/lib/store/availability";
 import { SerialMatches } from "@/components/serial-matches";
 import { CustomFields, CustomFieldSummary, isBuiltinVisible, useBuiltinVisibility } from '@/components/form-builder';
 import { AssetWorkspace } from '@/components/asset-workspace';
@@ -73,7 +74,7 @@ function AssetsPage() {
 
   const visibility = useRegister(s => s.builtinFields);
   const followup = useMemo(() => new Set(assets.filter(asset => {
-    const missing = (value?: string) => !value?.trim() || value.trim().toLowerCase() === "not available";
+    const missing = (value?: string) => !value?.trim() || isUnavailable(value);
     return asset.temporaryAssetNo || missing(asset.assetNo)
       || (isBuiltinVisible(visibility, 'asset', asset.kind, 'asr') && missing(asset.asr))
       || (isBuiltinVisible(visibility, 'asset', asset.kind, 'serialNo') && missing(asset.serialNo));
@@ -90,7 +91,7 @@ function AssetsPage() {
         if (holder === "store") return !a.holderId && isActiveAsset(a);
         return a.holderId === holder;
       })
-      .filter((a) => room === "all" || (a.location.trim() || "Room not set").toLowerCase() === room.toLowerCase())
+      .filter((a) => room === "all" || normalizeUnavailable(a.location.trim() || "Room not set").toLowerCase() === room.toLowerCase())
       .filter((a) => {
         if (!query) return true;
         const who = personName(people, a.holderId).toLowerCase();
@@ -115,7 +116,7 @@ function AssetsPage() {
     ...catalogRooms,
     ...people.map(person => person.room?.trim()).filter((value): value is string => !!value),
     ...assets.map(asset => asset.location.trim() || "Room not set"),
-  ])).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  ].map(normalizeUnavailable))).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const board = mode === "register" ? layout : "list";
   const visible = board === "list" ? filtered : filtered.filter((asset) => isActiveAsset(asset));
   const broad = !q.trim() && kind === "all" && holder === "all" && room === "all";
@@ -448,7 +449,7 @@ function AssetDialog({
       if (asset) {
         await updateAsset(asset.id, {
           customFields,
-          temporaryAssetNo: assetNo === "Not available",
+          temporaryAssetNo: assetNo === NOT_AVAILABLE,
           assetNo: assetNo.trim(),
           kind,
           asr, acType, capacity, material,
@@ -466,7 +467,7 @@ function AssetDialog({
       } else {
         const savedId = await addAsset({
           customFields,
-          temporaryAssetNo: assetNo === "Not available",
+          temporaryAssetNo: assetNo === NOT_AVAILABLE,
           assetNo: assetNo.trim(),
           kind,
           asr, acType: isAc ? acType : '', capacity: isAc ? capacity : '', material: isFurniture ? material : '',
@@ -514,15 +515,15 @@ function AssetDialog({
           setLastId("");
           setPreviousRoom("");
           setCustomFields(asset?.customFields ?? {});
-          setAssetNo(asset?.temporaryAssetNo ? "Not available" : asset?.assetNo ?? "");
+          setAssetNo(asset?.temporaryAssetNo ? NOT_AVAILABLE : normalizeUnavailable(asset?.assetNo ?? ""));
           setKind(asset?.kind ?? ASSET_KINDS[0]);
           setMake(asset?.make ?? "");
           setModel(asset?.model ?? "");
-          setSerialNo(asset?.serialNo ?? "");
+          setSerialNo(normalizeUnavailable(asset?.serialNo ?? ""));
           setHolderId(asset?.holderId ?? initialPerson?.id ?? "store");
           setLocation(asset?.location ?? (initialPerson ? initialPerson.room || "" : initialRoom));
           setNotes(asset?.notes ?? "");
-          setAsr(asset?.asr ?? "");
+          setAsr(normalizeUnavailable(asset?.asr ?? ""));
           setInstalledOn(asset?.installedOn ?? "");
           setSourceReference(asset?.sourceReference ?? "");
           setAcType(asset?.acType ?? "");
@@ -540,7 +541,7 @@ function AssetDialog({
         {correction && <AssetDialog key={correction.id} open initialRoom="" asset={correction} onClose={() => setCorrection(null)}/>}
         <div key={entryIndex} className="grid gap-4 sm:grid-cols-2">
           {show('asr') && <Field label="ASR"><CatalogSelect allowUnavailable label="ASR" kind="asrs" value={asr} onChange={setAsr}/></Field>}
-          <Field label="ID"><CatalogSelect allowUnavailable label="Asset ID" kind="assetIds" value={assetNo} onChange={setAssetNo}/>{assetNo === "Not available" && <small>{asset?.temporaryAssetNo ? "Register reference: " + asset.assetNo : "A temporary register reference will be created."}</small>}</Field>
+          <Field label="ID"><CatalogSelect allowUnavailable label="Asset ID" kind="assetIds" value={assetNo} onChange={setAssetNo}/>{assetNo === NOT_AVAILABLE && <small>{asset?.temporaryAssetNo ? "Register reference: " + asset.assetNo : "A temporary register reference will be created."}</small>}</Field>
           <Field label="Kind">
             <CatalogSelect label="Asset type" kind="assetKinds" value={kind} onChange={v=>{setKind(v);if(!asset)setMake("");}}/>
           </Field>

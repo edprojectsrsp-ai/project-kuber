@@ -285,3 +285,20 @@ for (const approvalRequired of [false,true]) {
   assert.equal(data.assets.find(row=>row.id===spare).holderId,'p1');
  });
 }
+
+test('catalogues show one missing-value choice without modifying legacy asset records', () => {
+ const data=sampleRegister();
+ const asset=data.assets[0];
+ asset.serialNo='Not applicable';
+ asset.asr='N/A';
+ data.catalogs={...data.catalogs,serials:['NA','N/A','Not applicable','Not available','SERIAL-1']};
+ const view=visibleData(data,store);
+ assert.deepEqual(view.catalogs.serials.filter(value=>/^(?:n\/?a|not (?:available|applicable))$/i.test(value)),['Not available']);
+ assert.ok(view.catalogs.serials.includes('SERIAL-1'));
+ assert.ok(view.catalogs.asrs.includes('Not available'));
+ assert.equal(asset.serialNo,'Not applicable');
+ assert.equal(act(data,store,'addCatalogOption','serials','NA'),'Not available');
+ act(data,store,'updateAsset',asset.id,{serialNo:'N/A',asr:'Not applicable'});
+ assert.equal(asset.serialNo,'Not available');
+ assert.equal(asset.asr,'Not available');
+});
