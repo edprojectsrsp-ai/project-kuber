@@ -8,8 +8,28 @@ export type GatePortal = "store" | "employee" | "admin";
 export type GatePhase = "opening" | "welcome" | "login";
 import type { BeatId, StationId } from "./flow-frame";
 import type { FlowAnchors, FlowScene } from "./flow-scene";
+import type { StoreDawn } from "./dawn-scene";
+import type { ProcessScene } from "../process-gate/process-scene";
+import { STAGES } from "../process-gate/stages";
 import "./gate.css";
 import "./flow.css";
+
+const LOOKS = { flow: "Plant Line", process: "Process Tour", counter: "Counter" };
+type GateLook = keyof typeof LOOKS;
+const LOOK_KEY = "kuber-gate-look";
+
+function readGateLook(): GateLook {
+  const query = new URLSearchParams(window.location.search).get("gate");
+  if (query === "dawn" || query === "counter") return "counter";
+  if (query === "process" || query === "flow") return query;
+  try {
+    const saved = localStorage.getItem(LOOK_KEY);
+    if (saved === "counter" || saved === "process") return saved;
+  } catch {
+    // Storage is optional.
+  }
+  return "flow";
+}
 
 const NAMES: Record<GatePortal, string> = {
   store: "Storekeeper",
@@ -70,11 +90,13 @@ function Mark() {
 export function FlowScreen(props: FlowScreenProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const sceneRef = useRef<FlowScene | null>(null);
+  const sceneRef = useRef<FlowScene | StoreDawn | ProcessScene | null>(null);
+  const [look, setLook] = useState<GateLook>(readGateLook);
+  const [stage, setStage] = useState(0);
   const motionRef = useRef(!props.reduced);
   const anchorRefs = useRef<FlowAnchors>({});
   const [live, setLive] = useState(false);
-  const [, setHover] = useState<GatePortal | null>(null);
+  const [hover, setHover] = useState<GatePortal | null>(null);
   const [beat, setBeat] = useState<BeatId>(props.reduced ? "wide" : "raw");
   motionRef.current = !props.reduced;
 
@@ -94,48 +116,77 @@ export function FlowScreen(props: FlowScreenProps) {
     const canvas = canvasRef.current;
     if (!canvas) return;
     let dead = false;
-    let scene: FlowScene | null = null;
-    void import("./flow-scene").then(({ FlowScene: Scene }) => {
-      if (dead) return;
-      try {
-        scene = new Scene(canvas, {
-          motion: () => motionRef.current,
-          onReady: () => {
-            if (!dead) setLive(true);
-          },
-          onBeat: (next) => {
-            if (!dead) setBeat(next);
-          },
-        });
-        const rect = canvas.getBoundingClientRect();
-        scene.resize(rect.width, rect.height);
+    const motion = () => motionRef.current;
+    const onReady = () => {
+      if (!dead) setLive(true);
+    };
+    function resize() {
+      const scene = sceneRef.current;
+      const root = rootRef.current;
+      if (!scene || !root) return;
+      const { width, height } = root.getBoundingClientRect();
+      if ("jump" in scene) {
+        const stacked = width < 1024;
+        scene.resize(width, height, stacked ? 0.5 : Math.max(0.3, (width - 520) / (2 * width)), stacked);
+      } else {
+        scene.resize(width, height);
+      }
+    }
+
+    async function start(target: HTMLCanvasElement) {
+      if (look === "process") {
+        const { ProcessScene } = await import("../process-gate/process-scene");
+        if (dead) return;
+        sceneRef.current = new ProcessScene(target, { motion, intro: false, onStage: setStage });
+      } else if (look === "counter") {
+        const { StoreDawn } = await import("./dawn-scene");
+        if (dead) return;
+        sceneRef.current = new StoreDawn(target, { motion, onReady });
+      } else {
+        const { FlowScene } = await import("./flow-scene");
+        if (dead) return;
+        const scene = new FlowScene(target, { motion, onReady, onBeat: setBeat });
         scene.setAnchors(anchorRefs.current);
         sceneRef.current = scene;
-      } catch (error) {
-        console.warn("Kuber plant line unavailable", error);
       }
-    });
+      resize();
+      if (look === "process") onReady();
+    }
+
+    const observer = new ResizeObserver(resize);
+    observer.observe(canvas);
+    void start(canvas).catch((error) => console.warn("Kuber animation unavailable", error));
     return () => {
       dead = true;
-      scene?.dispose();
+      observer.disconnect();
+      sceneRef.current?.dispose();
       sceneRef.current = null;
     };
-  }, []);
+  }, [look]);
 
   useEffect(() => {
-    sceneRef.current?.setAnchors(anchorRefs.current);
-  }, [live]);
+    const scene = sceneRef.current;
+    if (scene && "setShot" in scene) {
+      scene.setShot(props.portal ?? "wide");
+      scene.setHighlight(props.portal ?? hover);
+    }
+  }, [live, props.portal, hover]);
 
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root) return;
-    const observer = new ResizeObserver(() => {
-      const rect = root.getBoundingClientRect();
-      sceneRef.current?.resize(rect.width, rect.height);
-    });
-    observer.observe(root);
-    return () => observer.disconnect();
-  }, []);
+  function chooseLook(next: GateLook) {
+    if (next === look) return;
+    setLive(false);
+    setLook(next);
+    try {
+      localStorage.setItem(LOOK_KEY, next);
+    } catch {
+      // Switching still works when storage is blocked.
+    }
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("gate")) {
+      url.searchParams.set("gate", next);
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }
 
   function onPointerMove(event: ReactPointer<HTMLDivElement>) {
     const canvas = canvasRef.current;
@@ -159,7 +210,7 @@ export function FlowScreen(props: FlowScreenProps) {
     >
       <div className="kuber-sky" />
       <div className="kuber-glow" />
-      <canvas ref={canvasRef} className="kuber-canvas" aria-hidden="true" />
+      <canvas key={look} ref={canvasRef} className="kuber-canvas" aria-hidden="true" />
       <div className="kuber-vignette" />
       <header className="kuber-brand">
         <Mark />
@@ -167,10 +218,24 @@ export function FlowScreen(props: FlowScreenProps) {
         <p className="kuber-kicker">Projects Department</p>
         <p className="kuber-lede">Store &amp; Asset Management · Rourkela Steel Plant</p>
       </header>
-      <p className="flow-caption" role="status">
-        {BEAT_COPY[beat]}
-      </p>
-      {(Object.keys(LABELS) as StationId[]).map((id) => (
+      <div className="gate-switch">
+        <select
+          aria-label="Animation mode"
+          title="Animation mode"
+          value={look}
+          onChange={(event) => chooseLook(event.target.value as GateLook)}
+        >
+          {Object.entries(LOOKS).map(([id, label]) => (
+            <option key={id} value={id}>{label}</option>
+          ))}
+        </select>
+        {look !== "counter" && (
+          <p className="flow-caption" role="status">
+            {look === "process" ? STAGES[stage].title : BEAT_COPY[beat]}
+          </p>
+        )}
+      </div>
+      {look === "flow" && (Object.keys(LABELS) as StationId[]).map((id) => (
         <div
           key={id}
           className={cn("flow-anchor", active.includes(id) && "is-hot")}

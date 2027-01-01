@@ -1,8 +1,31 @@
-.flow-caption {
+.gate-switch {
   position: absolute;
   top: max(22px, env(safe-area-inset-top));
   right: max(18px, env(safe-area-inset-right));
   z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gate-switch select {
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid rgba(224, 196, 138, 0.45);
+  border-radius: 999px;
+  background: rgba(16, 12, 9, 0.86);
+  color: #e0c48a;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  order: 1;
+}
+
+.gate-switch select:hover {
+  border-color: #e0c48a;
+}
+
+.flow-caption {
   max-width: min(280px, 46vw);
   margin: 0;
   padding: 8px 12px;
@@ -43,41 +66,32 @@
   color: #fff4e4;
 }
 
-.gate-switch {
-  position: fixed;
-  z-index: 80;
-  right: max(14px, env(safe-area-inset-right));
-  bottom: max(12px, env(safe-area-inset-bottom));
-  display: flex;
-  gap: 6px;
-}
-
-.gate-switch button {
-  min-height: 32px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 999px;
-  background: rgba(16, 12, 9, 0.78);
-  color: #f6efe4;
-  font: 600 12px/1 Inter, "Segoe UI", sans-serif;
-  cursor: pointer;
-}
-
-.gate-switch button[aria-pressed="true"] {
-  background: #e0c48a;
-  color: #1c1915;
-}
-
 @media (max-width: 760px) {
-  .flow-caption {
+  .gate-switch {
+    flex-direction: column-reverse;
+    align-items: flex-end;
+    gap: 4px;
     top: max(10px, env(safe-area-inset-top));
     right: 12px;
-    bottom: auto;
+  }
+
+  .flow-caption {
     max-width: 42vw;
     font-size: 0.72rem;
   }
 
   .kuber-foot {
     padding-bottom: 28px;
+  }
+}
+
+
+@media (max-height: 700px) {
+  .gate-switch {
+    top: max(8px, env(safe-area-inset-top));
+  }
+
+  .gate-switch .flow-caption {
+    display: none;
   }
 }
